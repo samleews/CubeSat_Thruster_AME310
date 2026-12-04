@@ -318,7 +318,7 @@ if mode == "Free-Play Mode":
             T_freeze=215.0,
             T_valve_freeze=230.0,
         )
-        components.html(html_player, height=715)
+        components.html(html_player, height=775)
 
     with tab_3d:
         html_3d = render_cubesat_3d(
@@ -330,7 +330,7 @@ if mode == "Free-Play Mode":
             T_freeze=215.0,
             T_valve_freeze=230.0,
         )
-        components.html(html_3d, height=880)
+        components.html(html_3d, height=935)
 
 # ==========================================
 # 2. MISSION MODE (INTERACTIVE TWO-STAGE HOHMANN)
@@ -524,7 +524,7 @@ elif mode == "Mission Mode":
                 T_freeze=215.0,
                 T_valve_freeze=c_req["min_T_K"],
             )
-            components.html(html_m2d, height=715)
+            components.html(html_m2d, height=775)
         with mtab_3d:
             html_m3d = render_cubesat_3d(
                 res=res_m,
@@ -535,7 +535,7 @@ elif mode == "Mission Mode":
                 T_freeze=215.0,
                 T_valve_freeze=c_req["min_T_K"],
             )
-            components.html(html_m3d, height=880)
+            components.html(html_m3d, height=935)
 
         st.markdown("---")
 
