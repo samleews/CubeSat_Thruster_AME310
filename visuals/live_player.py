@@ -52,7 +52,7 @@ def render_live_freeplay_player(
 <meta charset="utf-8" />
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }}
-  body {{ background: #0b1120; color: #e2e8f0; }}
+  html, body {{ background: transparent; color: #e2e8f0; overflow: hidden; }}
   #container {{ width: 100%; padding: 8px; }}
   #stage {{
     position: relative; width: 100%; height: 280px; background: #0f172a;

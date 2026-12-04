@@ -318,7 +318,7 @@ if mode == "Free-Play Mode":
             T_freeze=215.0,
             T_valve_freeze=230.0,
         )
-        components.html(html_player, height=820)
+        components.html(html_player, height=715)
 
     with tab_3d:
         html_3d = render_cubesat_3d(
@@ -330,7 +330,7 @@ if mode == "Free-Play Mode":
             T_freeze=215.0,
             T_valve_freeze=230.0,
         )
-        components.html(html_3d, height=1000)
+        components.html(html_3d, height=880)
 
 # ==========================================
 # 2. MISSION MODE (INTERACTIVE TWO-STAGE HOHMANN)
@@ -464,6 +464,15 @@ elif mode == "Mission Mode":
                         P_reg_set=b2_P_reg * 1e6,
                     )
                     res_full = stitch_two_stage_mission(r1, res2)
+                    res_full = apply_post_freeze_telemetry(
+                        res_full,
+                        b2_gas.gamma,
+                        b2_gas.cp,
+                        Q_heater=max(s1m["Q_heater_b1"], Q_h2),
+                        eta_nozzle=m_cfg["eta_nozzle"],
+                        T_freeze=215.0,
+                        Q_wall_coast=s1m["coast_q_wall"],
+                    )
                     cons_m = audit_conservation(res_full, b2_gas)
                     ev = evaluate_mission(mission_key, res_full, targets, s1m["Q_heater_b1"], Q_h2, cons_m)
 
@@ -488,12 +497,45 @@ elif mode == "Mission Mode":
         res_m = st.session_state.mission_result
         ev = st.session_state.mission_eval
 
-        st.subheader("Orbital Transfer Playback (Burn 1 → Coast → Burn 2)")
+        st.subheader("Mission Playback & Live Thermal Diagnostics")
         show_eclipse = bool(m_cfg["anomaly"] and m_cfg["anomaly"].get("coast_Q_wall_W", 1.0) == 0.0)
-        st.plotly_chart(
-            plot_hohmann_animation(targets, res_m, min_temp_K=c_req["min_T_K"], show_eclipse=show_eclipse),
-            use_container_width=True,
-        )
+        m_gas = get_propellant(st.session_state.stage1_meta["gas_key"])
+        m_s1 = st.session_state.stage1_meta
+
+        mtab_orb, mtab_2d, mtab_3d = st.tabs([
+            "🛰️ Orbital Transfer",
+            "📊 2D Live Thruster",
+            "🧊 3D Thermal CubeSat",
+        ])
+        with mtab_orb:
+            st.plotly_chart(
+                plot_hohmann_animation(targets, res_m, min_temp_K=c_req["min_T_K"], show_eclipse=show_eclipse),
+                use_container_width=True,
+                key="mission_hohmann_anim",
+            )
+        with mtab_2d:
+            html_m2d = render_live_freeplay_player(
+                res=res_m,
+                gas_name=m_gas.name,
+                use_regulator=m_s1["use_reg_b1"],
+                use_heater=(m_s1["Q_heater_b1"] > 0),
+                Q_heater=m_s1["Q_heater_b1"],
+                burn_duration=float(res_m["t"][-1]),
+                T_freeze=215.0,
+                T_valve_freeze=c_req["min_T_K"],
+            )
+            components.html(html_m2d, height=715)
+        with mtab_3d:
+            html_m3d = render_cubesat_3d(
+                res=res_m,
+                gas_gamma=m_gas.gamma,
+                use_regulator=m_s1["use_reg_b1"],
+                use_heater=(m_s1["Q_heater_b1"] > 0),
+                Q_heater=m_s1["Q_heater_b1"],
+                T_freeze=215.0,
+                T_valve_freeze=c_req["min_T_K"],
+            )
+            components.html(html_m3d, height=880)
 
         st.markdown("---")
 
@@ -517,6 +559,7 @@ elif mode == "Mission Mode":
             st.metric("Burn 1 Duration", f"{res_m['t_burn1_end']:.1f} s")
             st.metric("Burn 2 Duration", f"{res_m['t_burn2_end'] - res_m['t_coast_end']:.1f} s")
             st.metric("Peak Specific Impulse", f"{res_m['isp'].max():.1f} s")
+            st.metric("Min Effective η_N", f"{100.0 * float(np.min(res_m.get('eta_eff', [m_cfg['eta_nozzle']]))):.1f}%")
 
         st.plotly_chart(plot_transient_dashboard(res_m), use_container_width=True)
 
