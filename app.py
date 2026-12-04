@@ -51,11 +51,13 @@ DEFAULTS = {
     "use_heater": False,
     "Q_heater": 50.0,
     "Q_tank_wall": 2.0,
+    # Interactive two-stage mission state
+    "stage1_res": None,
+    "stage1_meta": None,
     "mission_result": None,
-    "mission_cons": None,
     "mission_eval": None,
-    "mission_tested_params": None,
     "mission_result_key": None,
+    "flight_log": [],
 }
 for k, v in DEFAULTS.items():
     if k not in st.session_state:
@@ -78,6 +80,33 @@ def apply_preset(preset_name: str):
             gas_key="Nitrogen (N2)", V_tank_L=3.0, P_init_MPa=22.0, T_init_K=285.0,
             d_throat_mm=2.0, use_regulator=False, use_heater=False, Q_tank_wall=0.0,
         )
+
+
+def stitch_two_stage_mission(res1: dict, res2: dict) -> dict:
+    """Combine Stage 1 (Burn 1 + Coast) and Stage 2 (Burn 2) into one continuous telemetry dict."""
+    t_offset = float(res1["t"][-1])
+    dv_offset = float(res1["dv"][-1])
+    out = dict(res1)
+
+    for key in ["t", "P", "T", "m", "F", "isp", "dv", "mdot", "m_dot"]:
+        if key in res1 and key in res2:
+            a1 = np.asarray(res1[key])
+            a2 = np.asarray(res2[key])[1:]  # avoid duplicating the junction point
+            if key == "t":
+                a2 = a2 + t_offset
+            elif key == "dv":
+                a2 = a2 + dv_offset
+            out[key] = np.concatenate([a1, a2])
+
+    for scalar_sum_key in ["Q_in_total", "E_out_total", "Q_wall_total", "Q_heater_total"]:
+        if scalar_sum_key in res1 and scalar_sum_key in res2:
+            out[scalar_sum_key] = float(res1[scalar_sum_key]) + float(res2[scalar_sum_key])
+
+    out["m_init"] = float(res1["m_init"])
+    out["t_burn1_end"] = float(res1["t_burn1_end"])
+    out["t_coast_end"] = t_offset
+    out["t_burn2_end"] = t_offset + float(res2["t"][-1])
+    return out
 
 
 # --- Header & Pill-Style Top Navigation ---
@@ -104,7 +133,7 @@ if in_mission:
     mission_key = st.selectbox("Select Engineering Mission", list(MISSIONS.keys()))
     m_cfg = MISSIONS[mission_key]
 
-# --- Sidebar: Quick Presets (hidden in Mission Mode so bus stays locked) ---
+# --- Sidebar: Quick Presets (Free-Play) or Locked Bus Info (Mission Mode) ---
 if not in_mission:
     st.sidebar.markdown("**Presets**")
     p1, p2 = st.sidebar.columns(2)
@@ -114,9 +143,10 @@ if not in_mission:
     st.sidebar.markdown("---")
 else:
     st.sidebar.info(
-        f"🔒 **Mission Bus Locked**\n\n"
-        f"Tank Volume ({m_cfg['V_tank_L']:.1f} L), Initial Pressure ({m_cfg['P_init_MPa']:.0f} MPa), "
-        f"Initial Temp ({m_cfg['T_init_K']:.0f} K), Dry Mass ({m_cfg['m_dry']:.0f} kg), and Nozzle Efficiency ({m_cfg['eta_nozzle']:.2f}) are fixed by the CubeSat chassis."
+        f"🔒 **Mission Bus & Environment Locked**\n\n"
+        f"Tank ({m_cfg['V_tank_L']:.1f} L, {m_cfg['P_init_MPa']:.0f} MPa, {m_cfg['T_init_K']:.0f} K), "
+        f"Dry Mass ({m_cfg['m_dry']:.0f} kg), Wall Heat ({m_cfg['Q_tank_wall']:.1f} W), and "
+        f"Nozzle Efficiency ($\\eta_N = {m_cfg['eta_nozzle']:.2f}$) are fixed."
     )
 
 # --- Sidebar: Core Controls (Always Visible) ---
@@ -137,10 +167,10 @@ with st.sidebar.expander("Core Controls", expanded=True):
     else:
         Q_heater_val = st.session_state.Q_heater
 
-# --- Sidebar: Spacecraft Bus (Collapsed by Default, Locked in Mission Mode) ---
+# --- Sidebar: Pre-Collapsed Spacecraft Bus (Locked in Mission Mode) ---
 with st.sidebar.expander("🛰️ Spacecraft Bus", expanded=False):
     P_init_MPa = st.slider(
-        "Initial Tank Pressure P₀ [MPa]", 5.0, 35.0,
+        r"Initial Tank Pressure $P_0$ [MPa]", 5.0, 35.0,
         value=m_cfg["P_init_MPa"] if in_mission else st.session_state.P_init_MPa,
         step=1.0, disabled=in_mission,
     )
@@ -150,7 +180,7 @@ with st.sidebar.expander("🛰️ Spacecraft Bus", expanded=False):
         step=0.5, disabled=in_mission,
     )
     T_init_K = st.slider(
-        "Initial Tank Temp T₀ [K]", 260.0, 330.0,
+        r"Initial Tank Temp $T_0$ [K]", 260.0, 330.0,
         value=m_cfg["T_init_K"] if in_mission else st.session_state.T_init_K,
         step=5.0, disabled=in_mission,
     )
@@ -165,19 +195,25 @@ with st.sidebar.expander("🛰️ Spacecraft Bus", expanded=False):
         st.session_state.T_init_K = T_init_K
         st.session_state.m_dry = m_dry
 
-# --- Sidebar: Pre-Collapsed Advanced Sections ---
+# --- Sidebar: Pre-Collapsed Propellant & Thermal Properties ---
 with st.sidebar.expander("🧪 Propellant & Thermal Properties", expanded=False):
     gas_key = st.selectbox("Propellant Gas", list(PROPELLANTS.keys()), key="gas_key")
-    Q_tank_wall = st.slider("Ambient Tank Wall Heating [W]", 0.0, 10.0, key="Q_tank_wall", step=0.5)
+    Q_tank_wall = st.slider(
+        r"Ambient Tank Wall Heating $\dot{Q}_{\text{wall}}$ [W]", 0.0, 10.0,
+        value=m_cfg["Q_tank_wall"] if in_mission else st.session_state.Q_tank_wall,
+        step=0.5, disabled=in_mission,
+    )
+    if not in_mission:
+        st.session_state.Q_tank_wall = Q_tank_wall
 
+# --- Sidebar: Pre-Collapsed Nozzle Geometry ---
 with st.sidebar.expander("🚀 Nozzle Geometry", expanded=False):
-    d_throat_mm = st.slider("Nozzle Throat Diameter [mm]", 0.6, 3.0, key="d_throat_mm", step=0.1)
-    area_ratio = st.slider("Expansion Ratio (Ae/A*)", 5.0, 100.0, key="area_ratio", step=5.0)
+    d_throat_mm = st.slider(r"Nozzle Throat Diameter $d^*$ [mm]", 0.6, 3.0, key="d_throat_mm", step=0.1)
+    area_ratio = st.slider(r"Expansion Ratio ($A_e/A^*$)", 5.0, 100.0, key="area_ratio", step=5.0)
     eta_nozzle = st.slider(
         r"Nozzle Efficiency $\eta_N$", 0.70, 1.00,
         value=m_cfg["eta_nozzle"] if in_mission else st.session_state.eta_nozzle,
-        step=0.01,
-        disabled=in_mission,
+        step=0.01, disabled=in_mission,
     )
     if not in_mission:
         st.session_state.eta_nozzle = eta_nozzle
@@ -253,7 +289,6 @@ if mode == "Free-Play Mode":
             st.progress((idx + 1) / len(GUIDED_STEPS))
             st.markdown(step["summary"])
 
-            # Component Deep Dive with rendered LaTeX equations & live state
             with st.expander(f"🔬 Component Deep Dive: {step['component_name']}", expanded=True):
                 st.caption(f"**Control Volume:** {step['cv_type']}")
                 st.latex(step["equation"])
@@ -276,13 +311,13 @@ if mode == "Free-Play Mode":
     components.html(html_player, height=665)
 
 # ==========================================
-# 2. MISSION MODE (HOHMANN TRANSFER)
+# 2. MISSION MODE (INTERACTIVE TWO-STAGE HOHMANN)
 # ==========================================
 elif mode == "Mission Mode":
     targets = compute_hohmann_targets(m_cfg["alt1_km"], m_cfg["alt2_km"])
     c_req = m_cfg["constraints"]
 
-    # Upfront Mission Briefing & Specific Pass Criteria (visible BEFORE executing)
+    # Upfront Mission Briefing & Specific Pass Criteria
     st.info(
         f"**Mission Briefing:** {m_cfg['briefing']}\n\n"
         f"**Orbital Targets:** Burn 1 = `{targets['dv1_m_s']:.2f} m/s`  |  "
@@ -290,85 +325,152 @@ elif mode == "Mission Mode":
         f"Burn 2 = `{targets['dv2_m_s']:.2f} m/s`  |  "
         f"Total Δv = `{targets['dv_total_m_s']:.2f} m/s`\n\n"
         f"**Required Pass Criteria:**\n"
-        f"- **Target Δv:** ≥ `{0.99 * targets['dv_total_m_s']:.2f} m/s` (99% of target)\n"
-        f"- **Valve Freeze Guard:** Min Tank Temp ≥ `{c_req['min_T_K']:.0f} K`\n"
-        f"- **Propellant Reserve:** ≥ `{c_req['min_prop_margin_pct']:.0f}%` remaining\n"
-        f"- **Heater Power Budget:** ≤ `{c_req['max_heater_W']:.0f} W`\n"
-        f"- **First Law Conservation:** Relative Error `< 1e-5`"
+        f"- **Target Δv:** ≥ `{0.99 * targets['dv_total_m_s']:.2f} m/s`  |  "
+        f"**Valve Freeze Guard:** Min T ≥ `{c_req['min_T_K']:.0f} K`  |  "
+        f"**Propellant Reserve:** ≥ `{c_req['min_prop_margin_pct']:.0f}%`\n"
+        f"- **Peak Thrust Cap:** ≤ `{c_req['max_peak_thrust_N']:.0f} N`  |  "
+        f"**Total Burn Time:** ≤ `{c_req['max_burn_time_s']:.0f} s`  |  "
+        f"**Battery Budget:** ≤ `{c_req['max_battery_Wh']:.2f} Wh` (Heater ≤ `{c_req['max_heater_W']:.0f} W`)"
     )
 
-    current_params = {
-        "mission_key": mission_key,
-        "gas_key": gas_key,
-        "d_throat_mm": d_throat_mm,
-        "area_ratio": area_ratio,
-        "eta_nozzle": eta_nozzle,
-        "use_regulator": use_regulator,
-        "P_reg_MPa": P_reg_MPa,
-        "use_heater": use_heater,
-        "Q_heater": Q_heater,
-        "Q_tank_wall": Q_tank_wall,
-    }
-    has_prior_for_mission = (
-        st.session_state.mission_result is not None
-        and st.session_state.mission_result_key == mission_key
+    # Stage 1: Burn 1 & Coast Button
+    b1_col, b1_msg = st.columns([1.4, 2.6])
+    with b1_col:
+        fire_b1 = st.button("🚀 Step 1: Execute Burn 1 & Coast", type="primary", use_container_width=True)
+
+    if fire_b1:
+        coast_q_wall = m_cfg["anomaly"]["coast_Q_wall_W"] if m_cfg["anomaly"] else m_cfg["Q_tank_wall"]
+        with st.spinner("Firing Burn 1 and coasting to apogee..."):
+            res1 = simulate_hohmann_mission(
+                gas=gas,
+                V_tank=m_cfg["V_tank_L"] * 1e-3,
+                P_init=m_cfg["P_init_MPa"] * 1e6,
+                T_init=m_cfg["T_init_K"],
+                m_dry=m_cfg["m_dry"],
+                A_throat=A_throat,
+                area_ratio=area_ratio,
+                dv1_target=targets["dv1_m_s"],
+                dv2_target=0.0,
+                t_coast=targets["t_coast_s"],
+                eta_nozzle=m_cfg["eta_nozzle"],
+                Q_heater=Q_heater,
+                Q_tank_wall=coast_q_wall,
+                regulated=use_regulator,
+                P_reg_set=P_reg_MPa * 1e6,
+            )
+            st.session_state.stage1_res = res1
+            st.session_state.stage1_meta = {
+                "mission_key": mission_key,
+                "gas_key": gas_key,
+                "d_throat_mm": d_throat_mm,
+                "area_ratio": area_ratio,
+                "Q_heater_b1": Q_heater,
+                "use_reg_b1": use_regulator,
+                "P_reg_b1": P_reg_MPa,
+                "coast_q_wall": coast_q_wall,
+            }
+
+    stage1_ready = (
+        st.session_state.stage1_res is not None
+        and st.session_state.stage1_meta is not None
+        and st.session_state.stage1_meta["mission_key"] == mission_key
     )
-    config_changed = (st.session_state.mission_tested_params != current_params)
 
-    col_btn, col_msg = st.columns([1.3, 2.7])
-    with col_btn:
-        run_clicked = st.button("🚀 Execute Mission Burn", type="primary", use_container_width=True)
+    with b1_msg:
+        if not stage1_ready:
+            st.warning("Configure your thruster in the sidebar, then click **Step 1: Execute Burn 1 & Coast**.")
+        else:
+            st.success("Burn 1 & Coast complete! Review post-coast telemetry below and command Burn 2.")
 
-    with col_msg:
-        if run_clicked:
-            with st.spinner("Executing Burn 1 → Coast Phase → Burn 2..."):
-                res_m = simulate_hohmann_mission(
-                    gas=gas,
-                    V_tank=m_cfg["V_tank_L"] * 1e-3,
-                    P_init=m_cfg["P_init_MPa"] * 1e6,
-                    T_init=m_cfg["T_init_K"],
-                    m_dry=m_cfg["m_dry"],
-                    A_throat=A_throat,
-                    area_ratio=area_ratio,
-                    dv1_target=targets["dv1_m_s"],
-                    dv2_target=targets["dv2_m_s"],
-                    t_coast=targets["t_coast_s"],
-                    eta_nozzle=eta_nozzle,
-                    Q_heater=Q_heater,
-                    Q_tank_wall=Q_tank_wall,
-                    regulated=use_regulator,
-                    P_reg_set=P_reg_MPa * 1e6,
-                )
-                cons_m = audit_conservation(res_m, gas)
-                ev = evaluate_mission(mission_key, res_m, targets, Q_heater, cons_m)
-                st.session_state.mission_result = res_m
-                st.session_state.mission_cons = cons_m
-                st.session_state.mission_eval = ev
-                st.session_state.mission_tested_params = current_params.copy()
-                st.session_state.mission_result_key = mission_key
-                has_prior_for_mission = True
-                config_changed = False
-        elif not has_prior_for_mission:
-            st.warning("Tune your unlocked thruster & thermal controls in the sidebar, then click **Execute Mission Burn** to fly the test.")
-        elif config_changed:
-            st.warning("⚠️ Showing your **previous attempt** below (unupdated). Click **Execute Mission Burn** to test your new sidebar settings.")
+    # Stage 2: Coast-Phase Telemetry, Mid-Mission Anomaly & Burn 2 Command Uplink
+    if stage1_ready:
+        r1 = st.session_state.stage1_res
+        s1m = st.session_state.stage1_meta
+        with st.container(border=True):
+            st.markdown("#### 🛰️ Apogee Coast Telemetry & Burn 2 Command Uplink")
+            t1, t2, t3, t4 = st.columns(4)
+            t1.metric("Post-Coast Pressure", f"{r1['P'][-1]/1e6:.2f} MPa")
+            t2.metric("Post-Coast Temp", f"{r1['T'][-1]:.1f} K")
+            t3.metric("Propellant Remaining", f"{100.0 * r1['m'][-1] / r1['m_init']:.1f}%")
+            t4.metric("Burn 1 Δv Achieved", f"{r1['dv'][-1]:.2f} m/s")
 
-    # Keep previous attempt data visible (unupdated) until Execute Mission Burn is clicked
-    if has_prior_for_mission:
+            max_b2_htr = float(c_req["max_heater_W"])
+            if m_cfg["anomaly"]:
+                st.error(f"**{m_cfg['anomaly']['title']}** — {m_cfg['anomaly']['message']}")
+                max_b2_htr = float(m_cfg["anomaly"]["burn2_max_heater_W"])
+
+            u1, u2, u3 = st.columns([1.2, 1.2, 1.4])
+            with u1:
+                b2_reg_on = st.toggle("Burn 2 Regulator", value=s1m["use_reg_b1"], key=f"b2_reg_{mission_key}")
+                b2_P_reg = st.slider("Burn 2 Reg Setpoint [MPa]", 0.5, 15.0, value=float(s1m["P_reg_b1"]), step=0.5, disabled=not b2_reg_on, key=f"b2_preg_{mission_key}")
+            with u2:
+                b2_htr_on = st.toggle("Burn 2 Heater", value=(s1m["Q_heater_b1"] > 0), key=f"b2_htr_{mission_key}")
+                b2_Q_htr = st.slider("Burn 2 Heater [W]", 0.0, max_b2_htr, value=min(float(s1m["Q_heater_b1"]), max_b2_htr), step=5.0, disabled=not b2_htr_on, key=f"b2_qhtr_{mission_key}")
+            with u3:
+                st.write("")
+                st.write("")
+                fire_b2 = st.button("🔥 Step 2: Execute Burn 2", type="primary", use_container_width=True)
+
+            if fire_b2:
+                b2_gas = get_propellant(s1m["gas_key"])
+                b2_A_throat = np.pi * (s1m["d_throat_mm"] * 1e-3 / 2.0) ** 2
+                Q_h2 = b2_Q_htr if b2_htr_on else 0.0
+                with st.spinner("Firing Burn 2 circularization burn..."):
+                    res2 = simulate_hohmann_mission(
+                        gas=b2_gas,
+                        V_tank=m_cfg["V_tank_L"] * 1e-3,
+                        P_init=float(r1["P"][-1]),
+                        T_init=float(r1["T"][-1]),
+                        m_dry=m_cfg["m_dry"],
+                        A_throat=b2_A_throat,
+                        area_ratio=s1m["area_ratio"],
+                        dv1_target=targets["dv2_m_s"],
+                        dv2_target=0.0,
+                        t_coast=0.0,
+                        eta_nozzle=m_cfg["eta_nozzle"],
+                        Q_heater=Q_h2,
+                        Q_tank_wall=s1m["coast_q_wall"],
+                        regulated=b2_reg_on,
+                        P_reg_set=b2_P_reg * 1e6,
+                    )
+                    res_full = stitch_two_stage_mission(r1, res2)
+                    cons_m = audit_conservation(res_full, b2_gas)
+                    ev = evaluate_mission(mission_key, res_full, targets, s1m["Q_heater_b1"], Q_h2, cons_m)
+
+                    st.session_state.mission_result = res_full
+                    st.session_state.mission_eval = ev
+                    st.session_state.mission_result_key = mission_key
+                    st.session_state.flight_log.append({
+                        "Attempt": len(st.session_state.flight_log) + 1,
+                        "Mission": mission_key.split("—")[0].strip(),
+                        "Gas": b2_gas.formula,
+                        "d* [mm]": s1m["d_throat_mm"],
+                        "Q_h (B1/B2) [W]": f"{s1m['Q_heater_b1']:.0f} / {Q_h2:.0f}",
+                        "Min T [K]": round(ev["min_T"], 1),
+                        "Peak F [N]": round(ev["peak_F"], 1),
+                        "Burn [s]": round(ev["total_burn_s"], 1),
+                        "Score": ev["score"],
+                        "Result": "PASS" if ev["passed_all"] else "FAIL",
+                    })
+
+    # Display Completed Mission Results (persists until next Burn 2 execution)
+    if st.session_state.mission_result is not None and st.session_state.mission_result_key == mission_key:
         res_m = st.session_state.mission_result
         ev = st.session_state.mission_eval
 
-        # 1. Hohmann Transfer Animation FIRST
         st.subheader("Orbital Transfer Playback (Burn 1 → Coast → Burn 2)")
         st.plotly_chart(plot_hohmann_animation(targets, res_m), use_container_width=True)
 
         st.markdown("---")
 
-        # 2. Mission Verdict & Engineering Results
         if ev["passed_all"]:
             st.success(f"🏆 **MISSION ACCOMPLISHED!** Engineering Score: **{ev['score']} / 100**")
         else:
-            st.error(f"❌ **MISSION FAILED** — Adjust your sidebar propulsion parameters and re-fly. (Score: {ev['score']} / 100)")
+            st.error(f"❌ **MISSION FAILED** — Review the diagnostics below, adjust your design, and re-fly. (Score: {ev['score']} / 100)")
+            if ev["diagnostics"]:
+                with st.expander("🩺 Live Thermodynamic Failure Diagnostics", expanded=True):
+                    for diag in ev["diagnostics"]:
+                        st.markdown(f"- {diag}")
 
         col_check, col_metrics = st.columns([1.6, 1.0])
         with col_check:
@@ -383,6 +485,11 @@ elif mode == "Mission Mode":
             st.metric("Peak Specific Impulse", f"{res_m['isp'].max():.1f} s")
 
         st.plotly_chart(plot_transient_dashboard(res_m), use_container_width=True)
+
+    # Flight Test Log (Attempt History)
+    if st.session_state.flight_log:
+        with st.expander(f"📋 Flight Test Log ({len(st.session_state.flight_log)} attempts)", expanded=False):
+            st.dataframe(pd.DataFrame(st.session_state.flight_log), use_container_width=True, hide_index=True)
 
 # ==========================================
 # 3. COMPARISON MODE
