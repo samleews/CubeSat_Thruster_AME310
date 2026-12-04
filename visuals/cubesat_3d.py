@@ -567,7 +567,7 @@ function animate(ts) {{
     const dtSec = Math.min((ts - lastTs) / 1000.0, 0.25);
     lastTs = ts;
 
-    const isCoast = frame < DATA.t.length - 1 && DATA.phase[frame + 1] === "coast";
+    const isCoast = DATA.phase[frame] === "coast" || (frame < DATA.t.length - 1 && DATA.phase[frame + 1] === "coast");
     const effSpeed = isCoast ? speed * DATA.coast_mult : speed;
     simTime += dtSec * effSpeed;
 
@@ -583,7 +583,7 @@ function animate(ts) {{
       let nextFrame = frame;
       while (nextFrame < DATA.t.length - 1 && DATA.t[nextFrame + 1] <= simTime) {{
         nextFrame++;
-        if (isCoast && DATA.phase[nextFrame] !== "coast") {{
+        if (isCoast && DATA.phase[nextFrame] === "burn2") {{
           simTime = DATA.t[nextFrame];
           break;
         }}
