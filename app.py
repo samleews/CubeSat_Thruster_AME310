@@ -390,6 +390,46 @@ elif mode == "Mission Mode":
         f"**Battery Budget:** ≤ `{c_req['max_battery_Wh']:.2f} Wh` (Heater ≤ `{c_req['max_heater_W']:.0f} W`)"
     )
 
+    with st.expander("📐 Orbital Mechanics Math: Hohmann Transfer Equations (Optional)", expanded=False):
+        r1_km = 6371.0 + m_cfg["alt1_km"]
+        r2_km = 6371.0 + m_cfg["alt2_km"]
+        a_tx_km = 0.5 * (r1_km + r2_km)
+
+        st.caption(
+            "Orbital mechanics background for how the mission Δv and coast time targets are computed "
+            "(optional — not required for the thermodynamic control-volume analysis)."
+        )
+
+        st.markdown("**1. Transfer Orbit Semi-Major Axis ($a_{\\text{tx}}$) & Vis-Viva Equation**")
+        st.latex(r"a_{\text{tx}} = \frac{r_1 + r_2}{2}, \qquad v = \sqrt{\mu \left(\frac{2}{r} - \frac{1}{a}\right)}")
+        st.markdown(
+            f"For this mission: $r_1 = {r1_km:.0f}\\text{{ km}}$ ({m_cfg['alt1_km']:.0f} km alt), "
+            f"$r_2 = {r2_km:.0f}\\text{{ km}}$ ({m_cfg['alt2_km']:.0f} km alt), "
+            f"$a_{{\\text{{tx}}}} = {a_tx_km:.1f}\\text{{ km}}$, with $\\mu_\\oplus = 3.986 \\times 10^{{14}}\\text{{ m}}^3/\\text{{s}}^2$."
+        )
+
+        st.markdown("**2. Burn 1 (Perigee Injection) & Burn 2 (Apogee Circularization) $\\Delta v$**")
+        st.latex(
+            r"\Delta v_1 = \sqrt{\frac{\mu}{r_1}}\left(\sqrt{\frac{2 r_2}{r_1 + r_2}} - 1\right), \qquad "
+            r"\Delta v_2 = \sqrt{\frac{\mu}{r_2}}\left(1 - \sqrt{\frac{2 r_1}{r_1 + r_2}}\right)"
+        )
+        st.markdown(
+            f"**Live Mission Targets:** $\\Delta v_1 = {targets['dv1_m_s']:.2f}\\text{{ m/s}}$, "
+            f"$\\Delta v_2 = {targets['dv2_m_s']:.2f}\\text{{ m/s}}$, "
+            f"$\\Delta v_{{\\text{{total}}}} = {targets['dv_total_m_s']:.2f}\\text{{ m/s}}$."
+        )
+
+        st.markdown("**3. Half-Orbit Coast Time ($t_{\\text{coast}}$)**")
+        st.latex(r"t_{\text{coast}} = \pi \sqrt{\frac{a_{\text{tx}}^3}{\mu}}")
+        st.markdown(
+            f"**Live Coast Duration:** $t_{{\\text{{coast}}}} = {targets['t_coast_s']:.0f}\\text{{ s}}$ "
+            f"(${targets['t_coast_s'] / 60.0:.1f}\\text{{ min}}$) — during this closed-valve coast, "
+            f"the tank warms via $\\dot{{Q}}_{{\\text{{wall}}}}$ and any frosted nozzle throat thaws."
+        )
+
+        st.markdown("**4. Link to Thruster Thermodynamics (Rocket Equation)**")
+        st.latex(r"\Delta v = \int_{t_0}^{t_f} \frac{F(t)}{m_{\text{dry}} + m_{\text{prop}}(t)}\,dt \;\approx\; I_{\text{sp,avg}}\, g_0 \ln\!\left(\frac{m_0}{m_f}\right)")
+
     b1_col, b1_msg = st.columns([1.4, 2.6])
     with b1_col:
         fire_b1 = st.button("🚀 Step 1: Execute Burn 1 & Coast", type="primary", width="stretch")
