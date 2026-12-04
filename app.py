@@ -1,7 +1,6 @@
 import numpy as np
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 from thermo_engine.fluid_props import PROPELLANTS, get_propellant
 from thermo_engine.freezing import apply_post_freeze_telemetry
@@ -12,7 +11,7 @@ from visuals.plots import (
     METRIC_CONFIG,
     plot_energy_balance,
     plot_comparison_overlay,
-) 
+)
 from visuals.animations import plot_hohmann_animation
 from visuals.cubesat_3d import render_cubesat_3d
 from visuals.live_player import render_live_freeplay_player
@@ -97,6 +96,8 @@ def stitch_two_stage_mission(res1: dict, res2: dict) -> dict:
                 a2 = a2 + t_offset
             elif key == "dv":
                 a2 = a2 + dv_offset
+            elif key in ("Q_in", "E_out"):
+                a2 = a2 + float(a1[-1])
             out[key] = np.concatenate([a1, a2])
 
     for scalar_sum_key in ["Q_in_total", "E_out_total", "Q_wall_total", "Q_heater_total"]:
@@ -108,6 +109,47 @@ def stitch_two_stage_mission(res1: dict, res2: dict) -> dict:
     out["t_coast_end"] = t_offset
     out["t_burn2_end"] = t_offset + float(res2["t"][-1])
     return out
+
+
+@st.cache_data(show_spinner=False)
+def run_freeplay_cached(
+    gas_key: str,
+    V_tank_L: float,
+    P_init_MPa: float,
+    T_init_K: float,
+    m_dry: float,
+    d_throat_mm: float,
+    area_ratio: float,
+    burn_duration: float,
+    eta_nozzle: float,
+    use_heater: bool,
+    Q_heater: float,
+    Q_tank_wall: float,
+    use_regulator: bool,
+    P_reg_MPa: float,
+) -> dict:
+    gas = get_propellant(gas_key)
+    A_throat = np.pi * (d_throat_mm * 1e-3 / 2.0) ** 2
+    res = simulate_freeplay_blowdown(
+        gas=gas,
+        V_tank=V_tank_L * 1e-3,
+        P_init=P_init_MPa * 1e6,
+        T_init=T_init_K,
+        m_dry=m_dry,
+        A_throat=A_throat,
+        area_ratio=area_ratio,
+        burn_duration=burn_duration,
+        eta_nozzle=eta_nozzle,
+        use_heater=use_heater,
+        Q_heater=Q_heater,
+        Q_tank_wall=Q_tank_wall,
+        use_regulator=use_regulator,
+        P_reg_set=P_reg_MPa * 1e6,
+        n_frames=140,
+    )
+    return apply_post_freeze_telemetry(
+        res, gas.gamma, gas.cp, Q_heater, eta_nozzle=eta_nozzle, T_freeze=215.0
+    )
 
 
 # --- Header & Pill-Style Top Navigation ---
@@ -138,9 +180,9 @@ if in_mission:
 if not in_mission:
     st.sidebar.markdown("**Presets**")
     p1, p2 = st.sidebar.columns(2)
-    p1.button("Baseline", use_container_width=True, on_click=apply_preset, args=("baseline",))
-    p2.button("Resistojet", use_container_width=True, on_click=apply_preset, args=("resistojet",))
-    st.sidebar.button("Freeze Risk", use_container_width=True, on_click=apply_preset, args=("freeze",))
+    p1.button("Baseline", width="stretch", on_click=apply_preset, args=("baseline",))
+    p2.button("Resistojet", width="stretch", on_click=apply_preset, args=("resistojet",))
+    st.sidebar.button("Freeze Risk", width="stretch", on_click=apply_preset, args=("freeze",))
     st.sidebar.markdown("---")
 else:
     st.sidebar.info(
@@ -224,14 +266,17 @@ gas = get_propellant(gas_key)
 A_throat = np.pi * (d_throat_mm * 1e-3 / 2.0) ** 2
 
 
-def run_freeplay():
-    return simulate_freeplay_blowdown(
-        gas=gas,
-        V_tank=V_tank_L * 1e-3,
-        P_init=P_init_MPa * 1e6,
-        T_init=T_init_K,
+# ==========================================
+# 1. FREE-PLAY MODE
+# ==========================================
+if mode == "Free-Play Mode":
+    res = run_freeplay_cached(
+        gas_key=gas_key,
+        V_tank_L=V_tank_L,
+        P_init_MPa=P_init_MPa,
+        T_init_K=T_init_K,
         m_dry=m_dry,
-        A_throat=A_throat,
+        d_throat_mm=d_throat_mm,
         area_ratio=area_ratio,
         burn_duration=burn_duration,
         eta_nozzle=eta_nozzle,
@@ -239,28 +284,17 @@ def run_freeplay():
         Q_heater=Q_heater,
         Q_tank_wall=Q_tank_wall,
         use_regulator=use_regulator,
-        P_reg_set=P_reg_MPa * 1e6,
-        n_frames=140,
-    )
-
-
-# ==========================================
-# 1. FREE-PLAY MODE
-# ==========================================
-if mode == "Free-Play Mode":
-    res = run_freeplay()
-    res = apply_post_freeze_telemetry(
-        res, gas.gamma, gas.cp, Q_heater, eta_nozzle=eta_nozzle, T_freeze=215.0
+        P_reg_MPa=P_reg_MPa,
     )
 
     top_l, top_r1, top_r2 = st.columns([2.4, 1.0, 1.0])
     guided_on = top_l.toggle("🧭 Guided Component Walkthrough", value=True)
 
     run_label = f"{gas.formula} | {P_init_MPa:.0f} MPa | {'Reg' if use_regulator else 'Blow'} | Q={Q_heater:.0f}W"
-    if top_r1.button("💾 Save as Case A", use_container_width=True):
+    if top_r1.button("💾 Save as Case A", width="stretch"):
         st.session_state.case_a = {"label": run_label, "res": res, "gas": gas}
         st.toast(f"Saved Case A: {run_label}")
-    if top_r2.button("💾 Save as Case B", use_container_width=True):
+    if top_r2.button("💾 Save as Case B", width="stretch"):
         st.session_state.case_b = {"label": run_label, "res": res, "gas": gas}
         st.toast(f"Saved Case B: {run_label}")
 
@@ -283,10 +317,10 @@ if mode == "Free-Play Mode":
             h_col, nav_col = st.columns([3.5, 1.2])
             h_col.markdown(f"#### {step['title']}")
             n1, n2 = nav_col.columns(2)
-            if n1.button("◀ Prev", use_container_width=True, disabled=(idx == 0)):
+            if n1.button("◀ Prev", width="stretch", disabled=(idx == 0)):
                 st.session_state.tour_step -= 1
                 st.rerun()
-            if n2.button("Next ▶", use_container_width=True, disabled=(idx == len(GUIDED_STEPS) - 1)):
+            if n2.button("Next ▶", width="stretch", disabled=(idx == len(GUIDED_STEPS) - 1)):
                 st.session_state.tour_step += 1
                 st.rerun()
 
@@ -304,8 +338,24 @@ if mode == "Free-Play Mode":
             else:
                 st.info(f"🎯 **Try This:** {step['prompt']}\n\n*Hint: {step['hint']}*")
 
-    tab_2d, tab_3d = st.tabs(["📊 2D Live Blowdown", "🛰️ 3D Thermal CubeSat"])
-    with tab_2d:
+    fp_views = ["📊 2D Live Blowdown", "🛰️ 3D Thermal CubeSat"]
+    if hasattr(st, "segmented_control"):
+        fp_view = st.segmented_control("Viewer", fp_views, default=fp_views[0], label_visibility="collapsed", key="fp_view") or fp_views[0]
+    else:
+        fp_view = st.radio("Viewer", fp_views, horizontal=True, label_visibility="collapsed", key="fp_view")
+
+    if fp_view == "🛰️ 3D Thermal CubeSat":
+        html_3d = render_cubesat_3d(
+            res=res,
+            gas_gamma=gas.gamma,
+            use_regulator=use_regulator,
+            use_heater=use_heater,
+            Q_heater=Q_heater,
+            T_freeze=215.0,
+            T_valve_freeze=230.0,
+        )
+        st.iframe(html_3d, height=935)
+    else:
         html_player = render_live_freeplay_player(
             res=res,
             gas_name=gas.name,
@@ -316,19 +366,7 @@ if mode == "Free-Play Mode":
             T_freeze=215.0,
             T_valve_freeze=230.0,
         )
-        components.html(html_player, height=775)
-
-    with tab_3d:
-        html_3d = render_cubesat_3d(
-            res=res,
-            gas_gamma=gas.gamma,
-            use_regulator=use_regulator,
-            use_heater=use_heater,
-            Q_heater=Q_heater,
-            T_freeze=215.0,
-            T_valve_freeze=230.0,
-        )
-        components.html(html_3d, height=935)
+        st.iframe(html_player, height=775)
 
 # ==========================================
 # 2. MISSION MODE (INTERACTIVE TWO-STAGE HOHMANN)
@@ -337,7 +375,6 @@ elif mode == "Mission Mode":
     targets = compute_hohmann_targets(m_cfg["alt1_km"], m_cfg["alt2_km"])
     c_req = m_cfg["constraints"]
 
-    # Upfront Mission Briefing & Specific Pass Criteria
     st.info(
         f"**Mission Briefing:** {m_cfg['briefing']}\n\n"
         f"**Orbital Targets:** Burn 1 = `{targets['dv1_m_s']:.2f} m/s`  |  "
@@ -353,10 +390,9 @@ elif mode == "Mission Mode":
         f"**Battery Budget:** ≤ `{c_req['max_battery_Wh']:.2f} Wh` (Heater ≤ `{c_req['max_heater_W']:.0f} W`)"
     )
 
-    # Stage 1: Burn 1 & Coast Button
     b1_col, b1_msg = st.columns([1.4, 2.6])
     with b1_col:
-        fire_b1 = st.button("🚀 Step 1: Execute Burn 1 & Coast", type="primary", use_container_width=True)
+        fire_b1 = st.button("🚀 Step 1: Execute Burn 1 & Coast", type="primary", width="stretch")
 
     if fire_b1:
         coast_q_wall = m_cfg["anomaly"]["coast_Q_wall_W"] if m_cfg["anomaly"] else m_cfg["Q_tank_wall"]
@@ -402,7 +438,6 @@ elif mode == "Mission Mode":
         else:
             st.success("Burn 1 & Coast complete! Review post-coast telemetry below and command Burn 2.")
 
-    # Stage 2: Coast-Phase Telemetry, Mid-Mission Anomaly & Burn 2 Command Uplink
     if stage1_ready:
         r1 = st.session_state.stage1_res
         s1m = st.session_state.stage1_meta
@@ -437,7 +472,7 @@ elif mode == "Mission Mode":
             with u3:
                 st.write("")
                 st.write("")
-                fire_b2 = st.button("🔥 Step 2: Execute Burn 2", type="primary", use_container_width=True)
+                fire_b2 = st.button("🔥 Step 2: Execute Burn 2", type="primary", width="stretch")
 
             if fire_b2:
                 b2_gas = get_propellant(s1m["gas_key"])
@@ -490,28 +525,22 @@ elif mode == "Mission Mode":
                         "Result": "PASS" if ev["passed_all"] else "FAIL",
                     })
 
-    # Display Completed Mission Results (persists until next Burn 2 execution)
     if st.session_state.mission_result is not None and st.session_state.mission_result_key == mission_key:
         res_m = st.session_state.mission_result
         ev = st.session_state.mission_eval
 
         st.subheader("Mission Playback & Live Thermal Diagnostics")
         show_eclipse = bool(m_cfg["anomaly"] and m_cfg["anomaly"].get("coast_Q_wall_W", 1.0) == 0.0)
-        m_gas = get_propellant(st.session_state.stage1_meta["gas_key"])
         m_s1 = st.session_state.stage1_meta
+        m_gas = get_propellant(m_s1["gas_key"])
 
-        mtab_orb, mtab_2d, mtab_3d = st.tabs([
-            "🛰️ Orbital Transfer",
-            "📊 2D Live Thruster",
-            "🧊 3D Thermal CubeSat",
-        ])
-        with mtab_orb:
-            st.plotly_chart(
-                plot_hohmann_animation(targets, res_m, min_temp_K=c_req["min_T_K"], show_eclipse=show_eclipse),
-                use_container_width=True,
-                key="mission_hohmann_anim",
-            )
-        with mtab_2d:
+        m_views = ["🛰️ Orbital Transfer", "📊 2D Live Thruster", "🧊 3D Thermal CubeSat"]
+        if hasattr(st, "segmented_control"):
+            m_view = st.segmented_control("Mission Viewer", m_views, default=m_views[0], label_visibility="collapsed", key="m_view") or m_views[0]
+        else:
+            m_view = st.radio("Mission Viewer", m_views, horizontal=True, label_visibility="collapsed", key="m_view")
+
+        if m_view == "📊 2D Live Thruster":
             html_m2d = render_live_freeplay_player(
                 res=res_m,
                 gas_name=m_gas.name,
@@ -522,8 +551,8 @@ elif mode == "Mission Mode":
                 T_freeze=215.0,
                 T_valve_freeze=c_req["min_T_K"],
             )
-            components.html(html_m2d, height=775)
-        with mtab_3d:
+            st.iframe(html_m2d, height=775)
+        elif m_view == "🧊 3D Thermal CubeSat":
             html_m3d = render_cubesat_3d(
                 res=res_m,
                 gas_gamma=m_gas.gamma,
@@ -533,7 +562,13 @@ elif mode == "Mission Mode":
                 T_freeze=215.0,
                 T_valve_freeze=c_req["min_T_K"],
             )
-            components.html(html_m3d, height=935)
+            st.iframe(html_m3d, height=935)
+        else:
+            st.plotly_chart(
+                plot_hohmann_animation(targets, res_m, min_temp_K=c_req["min_T_K"], show_eclipse=show_eclipse),
+                width="stretch",
+                key="mission_hohmann_anim",
+            )
 
         st.markdown("---")
 
@@ -559,10 +594,9 @@ elif mode == "Mission Mode":
             st.metric("Peak Specific Impulse", f"{res_m['isp'].max():.1f} s")
             st.metric("Min Effective η_N", f"{100.0 * float(np.min(res_m.get('eta_eff', [m_cfg['eta_nozzle']]))):.1f}%")
 
-    # Flight Test Log (Attempt History)
     if st.session_state.flight_log:
         with st.expander(f"📋 Flight Test Log ({len(st.session_state.flight_log)} attempts)", expanded=False):
-            st.dataframe(pd.DataFrame(st.session_state.flight_log), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(st.session_state.flight_log), width="stretch", hide_index=True)
 
 # ==========================================
 # 3. COMPARISON MODE
@@ -597,16 +631,31 @@ elif mode == "Comparison Mode":
                 for name, va, vb in rows
             ]
         )
-        st.dataframe(df, use_container_width=True, hide_index=True)
+        st.dataframe(df, width="stretch", hide_index=True)
 
         comp_metric = st.selectbox("Select Parameter to Overlay", list(METRIC_CONFIG.keys()))
-        st.plotly_chart(plot_comparison_overlay(ca, cb, comp_metric), use_container_width=True)
+        st.plotly_chart(plot_comparison_overlay(ca, cb, comp_metric), width="stretch")
 
 # ==========================================
 # 4. VALIDATION AUDIT
 # ==========================================
 elif mode == "Validation Audit":
-    res = run_freeplay()
+    res = run_freeplay_cached(
+        gas_key=gas_key,
+        V_tank_L=V_tank_L,
+        P_init_MPa=P_init_MPa,
+        T_init_K=T_init_K,
+        m_dry=m_dry,
+        d_throat_mm=d_throat_mm,
+        area_ratio=area_ratio,
+        burn_duration=burn_duration,
+        eta_nozzle=eta_nozzle,
+        use_heater=use_heater,
+        Q_heater=Q_heater,
+        Q_tank_wall=Q_tank_wall,
+        use_regulator=use_regulator,
+        P_reg_MPa=P_reg_MPa,
+    )
     cons = audit_conservation(res, gas)
     sec = audit_second_law(
         res, gas, A_throat, area_ratio, eta_nozzle,
@@ -617,4 +666,4 @@ elif mode == "Validation Audit":
     v1.metric("First Law Energy Rel. Error", f"{cons['energy_rel_err']:.2e}", "PASS" if cons["passed"] else "FAIL")
     v2.metric("Energy Residual", f"{cons['energy_residual_J']:.4f} J")
     v3.metric("Min Nozzle S_gen", f"{sec['min_S_gen_W_K']:.4f} W/K", "PASS" if sec["passed"] else "FAIL")
-    st.plotly_chart(plot_energy_balance(cons), use_container_width=True)
+    st.plotly_chart(plot_energy_balance(cons), width="stretch")
