@@ -11,9 +11,7 @@ from thermo_engine.validation import audit_conservation, audit_second_law
 from visuals.plots import (
     METRIC_CONFIG,
     plot_energy_balance,
-    plot_transient_dashboard,
     plot_comparison_overlay,
-    plot_nozzle_efficiency_tracker,
 ) 
 from visuals.animations import plot_hohmann_animation
 from visuals.cubesat_3d import render_cubesat_3d
