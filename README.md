@@ -1,44 +1,39 @@
-# CubeSat Cold-Gas & Resistojet Thruster Virtual Lab (AME 310)
+# 🛰️ CubeSat Cold-Gas & Resistojet Thruster Virtual Lab
+**AME 310 — Engineering Thermodynamics (Category 6 Project)**
 
-An interactive virtual thermodynamics laboratory modeling a **Category 6 Integrated SSSF + Transient System**: a variable-mass pressurized CubeSat propellant tank coupled to Steady-State Steady-Flow (SSSF) propulsion hardware (optional isenthalpic pressure regulator, optional electrical resistojet heater, and a choked converging-diverging vacuum nozzle).
-
-**Live App:** [Launch Virtual Lab on Streamlit Community Cloud](https://cubesatthrusterame310-lzfcrvyux5qb8kdlqt8q4r.streamlit.app/)
-
----
-
-## Key Features
-
-* **Free-Play Mode:** Interactive 60 FPS blowdown simulation with quick presets, organized pre-collapsed sidebar controls (*Core Controls*, *Spacecraft Bus*, *Propellant & Thermal Properties*, and *Nozzle Geometry*), and a 5-step Guided Component Walkthrough featuring rendered LaTeX governing equations and live state readouts.
-* **Interactive Mission Mode (4 Escalating Hohmann Transfers):**
-  * **Two-Stage Flight Loop:** Execute **Step 1 (Burn 1 & Coast)**, review post-coast apogee telemetry, adjust regulator and heater commands via the **Coast-Phase Command Uplink**, and fire **Step 2 (Burn 2)**.
-  * **Locked Hardware & Real Constraints:** Per-mission locked bus and orbital parameters (`V_tank`, `P_0`, `T_0`, `m_dry`, `Q_tank_wall`, and nozzle efficiency $\eta_N$ from `0.92` down to `0.84`), evaluated against target $\Delta v$, valve-freeze limits, propellant margin, peak thrust caps, max burn time, and total battery energy (Wh).
-  * **Mid-Mission Anomalies:** Dynamic coast-phase faults including a Battery Bus Brownout (Mission 2), Unscheduled Orbital Eclipse (Mission 3), and a Compound Deep-Eclipse + Brownout Fault (Mission 4) requiring active mid-flight retuning.
-  * **Stage-by-Stage Orbital Playback:** Interactive Plotly Hohmann transfer animation with dedicated stage controls (`▶ Burn 1`, `▶ Coast`, `▶ Burn 2`, `▶ All`, `⏸`), live thrust-scaled exhaust plumes, freeze-risk color coding, an on-chart thermodynamic HUD, undershot orbit visualization, and Earth eclipse shadows.
-  * **Diagnostics & Flight Test Log:** Real-time thermodynamic failure diagnostics explaining why a constraint failed, plus a session Flight Test Log tracking every attempt.
-* **Comparison Mode:** Save any two Free-Play runs as **Case A** and **Case B** to overlay $\Delta v$, thrust, pressure, temperature, and $I_{sp}$ trajectories side by side.
-* **Validation Audit:** Real-time First Law energy conservation and Second Law entropy generation verification.
+An interactive Streamlit web application that models the coupled transient thermodynamics, choked compressible flow, nozzle/valve freezing, and orbital Hohmann transfer performance of a 3U CubeSat cold-gas & resistojet propulsion system.
 
 ---
 
-## Mission Overview
+## ✨ Key Features
 
-| Mission | Orbit Transfer | Locked $\eta_N$ | Mid-Mission Anomaly | Key Constraints |
-| :--- | :---: | :---: | :--- | :--- |
-| **Mission 1** — LEO Orbit Raising | 400 → 450 km | `0.92` | None | $T \ge 230\text{ K}$, $F \le 35\text{ N}$, $t \le 160\text{ s}$, $E \le 1.80\text{ Wh}$ |
-| **Mission 2** — Power-Limited Hohmann | 400 → 500 km | `0.88` | Battery Bus Brownout (Burn 2 heater $\le 20\text{ W}$) | $T \ge 230\text{ K}$, $F \le 20\text{ N}$, $t \le 180\text{ s}$, $E \le 1.40\text{ Wh}$ |
-| **Mission 3** — Rapid Burn Freeze Guard | 400 → 435 km | `0.85` | Orbital Eclipse ($\dot{Q}_{\text{wall}} = 0\text{ W}$) | $T \ge 245\text{ K}$, $F \le 25\text{ N}$, $t \le 140\text{ s}$, Reserve $\ge 15\%$ |
-| **Mission 4** — Deep-Eclipse Compound Fault | 400 → 480 km | `0.84` | Eclipse ($\dot{Q}_{\text{wall}} = 0\text{ W}$) + Brownout (Burn 2 heater $\le 15\text{ W}$) | $T \ge 240\text{ K}$, $F \le 18\text{ N}$, $t \le 150\text{ s}$, $E \le 1.20\text{ Wh}$ |
+### 1. Four Interactive Lab Modes
+* **Free-Play Mode:** Explore unregulated blowdown, regulated thrust plateaus, resistojet heating, and nozzle freeze scenarios with quick presets (**Baseline**, **Resistojet**, **Freeze Risk**) and a **6-Step Guided Component Walkthrough** with live LaTeX equations and completion checks.
+* **Mission Mode (Two-Stage Hohmann Transfers):** Fly 4 escalating orbital transfer missions with locked spacecraft bus constraints, mid-mission apogee coast telemetry, Burn 2 command uplink, real-time failure diagnostics, and an optional pre-collapsed **Hohmann Transfer Orbital Mechanics Math** reference.
+* **Comparison Mode:** Save any two Free-Play configurations as **Case A** and **Case B** to compare key performance metrics side-by-side and overlay any telemetry curve (including $\eta_N(t)$, $T^*$, and open throat area %).
+* **Validation Audit:** Quantitative **First Law** control-volume energy conservation audit ($U_2 - U_1 = Q_{\text{in}} - E_{\text{out}}$) and **Second Law** entropy generation verification ($\dot{S}_{\text{gen}} \ge 0$) across all burn and coast phases.
+
+### 2. Synchronized 2D & 3D Live Telemetry Players
+Available in both **Free-Play Mode** and **Mission Mode** via lazy-loaded segmented controls:
+* **2D Live Thruster Schematic (`visuals/live_player.py`):** HTML5 Canvas schematic showing live tank/pipe temperature coloring, valve freeze alerts, resistojet heater glow, nozzle throat frost collar, and dynamic exhaust plume.
+* **3D Thermal CubeSat (`visuals/cubesat_3d.py`):** Interactive Three.js 3U CubeSat with drag-to-rotate/zoom orbit camera, toggleable 3D callout labels, thermal color mapping ($180\text{ K}$–$420\text{ K}$), and live 3D frost buildup on the valve and nozzle throat.
+* **6 Synchronized Live Plots:** Tank Pressure $P(t)$, Tank Temperature $T(t)$, Thrust $F(t)$ (nominal vs. plugged), Cumulative $\Delta v$, Effective Nozzle Efficiency $\eta_N(t)$, and Throat Static Temperature $T^*$ & Open Area %.
+* **True Real-Time Playback & Coast Warp:** `1×` runs at true real time with `0.5×`–`25×` speed scaling, manual Play start, and automatic **adaptive coast-phase fast-forward** (`⏩ COAST`) that warps through 45-minute orbital coasts to visualize nozzle thawing before clamping cleanly at Burn 2 ignition.
 
 ---
 
-## Verification Summary
+## 🔬 Thermodynamic & Physical Modeling
 
-| Benchmark | Acceptance Criterion | Measured Result | Status |
-| :--- | :--- | :--- | :--- |
-| First Law Energy Conservation | Relative Error $< 10^{-5}$ | $3.58 \times 10^{-10}$ ($0.0001\text{ J}$) | PASS |
-| Second Law (SSSF Nozzle) | $\min(\dot{S}_{\text{gen}}) \ge 0\text{ W/K}$ | $11.60\text{ W/K}$ | PASS |
-| Analytical Isentropic Blowdown | Max Temp Rel. Error $< 10^{-5}$ | $1.26 \times 10^{-10}$ ($3.23 \times 10^{-8}\text{ K}$) | PASS |
-| ODE Solver Tolerance Stability | Baseline vs. Fine Diff $< 10^{-4}$ | $1.25 \times 10^{-10}$ | PASS |
+| Subsystem | Control Volume Model | Key Governing Equations |
+| :--- | :--- | :--- |
+| **Propellant Tank** | Transient, Variable-Mass Open System (`scipy.integrate.solve_ivp`) | $\frac{d(mu)}{dt} = \dot{Q}_{\text{wall}} - \dot{m} h_{\text{tank}}, \quad P = \frac{mRT}{V}$ |
+| **Pressure Regulator** | Adiabatic, Isenthalpic SSSF Throttling Valve | $h_{\text{in}} = h_{\text{out}}, \quad \dot{S}_{\text{gen}} = \dot{m}R \ln(P_{\text{in}}/P_{\text{out}}) > 0$ |
+| **Resistojet Heater** | Isobaric SSSF Electrical Heat Addition | $\dot{Q}_{\text{heater}} = \dot{m} c_p (T_{0,\text{noz}} - T_{\text{tank}})$ |
+| **Supersonic Bell Nozzle** | Choked SSSF Expansion to Vacuum | $F = \dot{m} v_e + P_e A_e, \quad v_e = \sqrt{\eta_N}\, M_e \sqrt{\gamma R T_e}$ |
+| **Throat Freezing & Thawing** | Transient Frost Plugging ($\alpha = A^*/A^*_0$) & Coast Soakback | $\frac{d\alpha}{dt} = -k_{\text{ice}}\alpha(T_{\text{freeze}} - T^*), \quad \eta_{N,\text{eff}}(t) = \eta_{N,0}(0.55 + 0.45\alpha(t))$ |
+
+* **Numerical Safeguards:** Terminal empty-tank `solve_ivp` events and residual mass/pressure cutoffs ($m_{\min} = 10^{-3}\text{ kg}$, $P_{\min} = 0.05\text{ MPa}$) prevent division-by-zero thermal singularities during full tank depletion.
+* **Coast-Phase Recovery:** When the valve closes ($\dot{m} = 0$), bus thermal soakback warms the nozzle and residual throat frost sublimates into vacuum (faster in sunlight, slower in eclipse).
 
 ---
 
@@ -59,12 +54,26 @@ streamlit run app.py
 
 ---
 
-## Repository Structure
+## 📁 Repository Structure
 
 ```text
-├── app.py                  # Main Streamlit application & two-stage mission workflow
-├── requirements.txt        # Python dependencies
-├── thermo_engine/          # Ideal-gas properties, SSSF nozzle, transient ODE solver, validation
-├── visuals/                # Live Canvas player, Plotly dashboards, stage-controlled Hohmann animations
-└── game/                   # Guided component walkthrough & 4-mission definitions/diagnostics
-```
+cubesat_thruster_ame310/
+├── app.py                        # Main Streamlit application & UI routing
+├── thermo_engine/
+│   ├── fluid_props.py            # Ideal-gas propellant properties (N2, He, Ar, etc.)
+│   ├── tank_transient.py         # Transient tank ODE solver & Hohmann burn/coast engine
+│   ├── freezing.py               # Throat frost plugging, efficiency loss & coast thawing
+│   ├── hohmann.py                # Vis-viva Hohmann transfer Δv & coast time calculator
+│   └── validation.py             # First Law energy & Second Law entropy audits
+├── visuals/
+│   ├── live_player.py            # 2D HTML5 Canvas thruster + 6 live telemetry plots
+│   ├── cubesat_3d.py             # 3D Three.js thermal CubeSat + 6 live telemetry plots
+│   ├── animations.py             # Plotly orbital Hohmann transfer animation
+│   └── plots.py                  # Comparison overlay & First Law energy balance charts
+├── game/
+│   ├── guided_tour.py            # 6-step Guided Component Walkthrough definitions
+│   └── missions.py               # 4 engineering missions, constraints & scoring logic
+├── requirements.txt
+└── README.md
+
+---
