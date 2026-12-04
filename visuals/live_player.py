@@ -23,6 +23,14 @@ def render_live_freeplay_player(
     open_pct = 100.0 * np.asarray(res.get("throat_open_frac", np.ones_like(t)), dtype=float)
     eta_pct = 100.0 * np.asarray(res.get("eta_eff", np.full_like(t, 0.92)), dtype=float)
 
+    phase = np.asarray(res.get("phase", np.full(len(t), "burn")), dtype=str)
+    coast_mask = (phase == "coast")
+    if np.any(coast_mask):
+        t_coast_dur = float(t[coast_mask][-1] - t[coast_mask][0])
+        coast_mult = max(1.0, t_coast_dur / 5.0)  # ~5 s coast playback at 1x
+    else:
+        coast_mult = 1.0
+
     n = len(t)
     idx = np.linspace(0, n - 1, min(n, 140), dtype=int)
     payload = {
@@ -36,6 +44,8 @@ def render_live_freeplay_player(
         "T_throat": np.round(T_throat[idx], 2).tolist(),
         "open_pct": np.round(open_pct[idx], 1).tolist(),
         "eta_pct": np.round(eta_pct[idx], 2).tolist(),
+        "phase": phase[idx].tolist(),
+        "coast_mult": round(coast_mult, 1),
         "gas_name": gas_name,
         "use_regulator": bool(use_regulator),
         "use_heater": bool(use_heater and Q_heater > 0),
@@ -73,7 +83,7 @@ def render_live_freeplay_player(
     padding: 4px 8px; font-size: 12px; font-weight: 600; cursor: pointer;
   }}
   input[type=range] {{ flex: 1; accent-color: #38bdf8; cursor: pointer; }}
-  #tlabel {{ font-family: monospace; font-size: 12px; color: #94a3b8; min-width: 90px; text-align: right; }}
+  #tlabel {{ font-family: monospace; font-size: 12px; color: #94a3b8; min-width: 125px; text-align: right; }}
   #plots {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }}
   .plot-card {{
     background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 8px;
@@ -183,8 +193,8 @@ function drawSchematic(idx) {{
   const statusText = (valveFrozen && nozFrozen) ? "❄ VALVE + NOZZLE FREEZE"
     : valveFrozen ? "❄ VALVE FREEZE (< 230 K)"
     : nozFrozen ? "❄ NOZZLE PLUGGING"
-    : "● NOMINAL FLOW";
-  sctx.fillStyle = (valveFrozen || nozFrozen) ? "#f87171" : "#4ade80";
+    : (D.phase[idx] === "coast" ? "⏩ COAST / THAWING" : "● NOMINAL FLOW");
+  sctx.fillStyle = (valveFrozen || nozFrozen) ? "#f87171" : (D.phase[idx] === "coast" ? "#38bdf8" : "#4ade80");
   sctx.font = "700 12px monospace";
   sctx.fillText(statusText, W - 210, 24);
 
@@ -393,7 +403,8 @@ function drawLinePlot(canvasId, seriesList, idx) {{
 
 function renderAll(idx) {{
   drawSchematic(idx);
-  document.getElementById("tlabel").textContent = `t = ${{D.t[idx].toFixed(1)}} s`;
+  const coastTag = (D.phase[idx] === "coast") ? " ⏩ COAST" : "";
+  document.getElementById("tlabel").textContent = `t = ${{D.t[idx].toFixed(1)}} s${{coastTag}}`;
   document.getElementById("v_P").textContent = `${{D.P[idx].toFixed(2)}} MPa`;
   document.getElementById("v_T").textContent = `${{D.T[idx].toFixed(1)}} K`;
   document.getElementById("v_F").textContent = `${{D.F[idx].toFixed(2)}} N`;
@@ -449,7 +460,10 @@ function loop(ts) {{
     if (lastTs === null) lastTs = ts;
     const dtSec = Math.min((ts - lastTs) / 1000.0, 0.25);
     lastTs = ts;
-    simTime += dtSec * speed;
+
+    const isCoast = D.phase[frame] === "coast";
+    const effSpeed = isCoast ? speed * D.coast_mult : speed;
+    simTime += dtSec * effSpeed;
 
     const tEnd = D.t[D.t.length - 1];
     if (simTime >= tEnd) {{
@@ -463,6 +477,10 @@ function loop(ts) {{
       let nextFrame = frame;
       while (nextFrame < D.t.length - 1 && D.t[nextFrame + 1] <= simTime) {{
         nextFrame++;
+        if (isCoast && D.phase[nextFrame] !== "coast") {{
+          simTime = D.t[nextFrame];
+          break;
+        }}
       }}
       if (nextFrame !== frame) {{
         frame = nextFrame;

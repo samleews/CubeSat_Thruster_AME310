@@ -33,6 +33,14 @@ def render_cubesat_3d(
     eta_pct = 100.0 * np.asarray(res.get("eta_eff", np.full_like(t, 0.92)), dtype=float)
     valve_ice = np.clip((T_valve_freeze - T_tank) / 25.0, 0.0, 1.0)
 
+    phase = np.asarray(res.get("phase", np.full(len(t), "burn")), dtype=str)
+    coast_mask = (phase == "coast")
+    if np.any(coast_mask):
+        t_coast_dur = float(t[coast_mask][-1] - t[coast_mask][0])
+        coast_mult = max(1.0, t_coast_dur / 5.0)  # ~5 s coast playback at 1x
+    else:
+        coast_mult = 1.0
+
     n = len(t)
     idx = np.linspace(0, n - 1, min(n, 120), dtype=int)
     payload = {
@@ -48,6 +56,8 @@ def render_cubesat_3d(
         "valve_ice": np.round(valve_ice[idx], 3).tolist(),
         "open_pct": np.round(open_pct[idx], 1).tolist(),
         "eta_pct": np.round(eta_pct[idx], 2).tolist(),
+        "phase": phase[idx].tolist(),
+        "coast_mult": round(coast_mult, 1),
         "use_regulator": bool(use_regulator),
         "use_heater": bool(use_heater and Q_heater > 0),
         "Q_heater": float(Q_heater if use_heater else 0.0),
@@ -84,10 +94,11 @@ def render_cubesat_3d(
   #hud {{
     position: absolute; top: 12px; left: 12px; z-index: 10;
     background: rgba(15, 23, 42, 0.86); border: 1px solid #334155; border-radius: 8px;
-    padding: 10px 12px; font-size: 12px; line-height: 1.5; font-family: monospace; min-width: 225px;
+    padding: 10px 12px; font-size: 12px; line-height: 1.5; font-family: monospace; min-width: 245px;
   }}
   #badge {{ display: inline-block; padding: 2px 7px; border-radius: 4px; font-weight: 700; font-size: 11px; margin-top: 4px; }}
   .ok {{ background: rgba(34,197,94,0.2); color: #4ade80; border: 1px solid #22c55e; }}
+  .coast {{ background: rgba(56,189,248,0.2); color: #38bdf8; border: 1px solid #38bdf8; }}
   .freeze {{ background: rgba(239,68,68,0.25); color: #f87171; border: 1px solid #ef4444; }}
   #colorbar {{
     position: absolute; top: 12px; right: 12px; z-index: 10;
@@ -442,7 +453,6 @@ const playBtn = document.getElementById("playBtn");
 const speedSel = document.getElementById("speedSel");
 const labelBtn = document.getElementById("labelBtn");
 scrubber.max = DATA.t.length - 1;
-scrubber.max = DATA.t.length - 1;
 let frame = 0, playing = false, speed = 1.0;
 let simTime = DATA.t[0], lastTs = null;
 
@@ -471,6 +481,7 @@ function applyFrame(i) {{
   const iceVal = DATA.ice[i], vIce = DATA.valve_ice[i], openPct = DATA.open_pct[i];
   const valveFrozen = Tt < DATA.T_valve_freeze;
   const nozzleFrozen = Tth < DATA.T_freeze || iceVal > 0.05;
+  const isCoast = DATA.phase[i] === "coast";
 
   const cTank = tempToColor(Tt);
   tankMat.color.copy(cTank); pipeMat.color.copy(cTank);
@@ -513,7 +524,8 @@ function applyFrame(i) {{
   CALLOUTS[1].box.className = valveFrozen ? "callout alert" : "callout";
   CALLOUTS[3].box.className = nozzleFrozen ? "callout alert" : "callout";
 
-  document.getElementById("h_time").textContent = `t        = ${{DATA.t[i].toFixed(1)}} s`;
+  const coastTag = isCoast ? " (⏩ COAST)" : "";
+  document.getElementById("h_time").textContent = `t        = ${{DATA.t[i].toFixed(1)}} s${{coastTag}}`;
   document.getElementById("h_ttank").textContent = `T_tank   = ${{Tt.toFixed(1)}} K`;
   document.getElementById("h_tthr").textContent = `T_throat = ${{Tth.toFixed(1)}} K`;
   document.getElementById("h_open").textContent = `Throat   = ${{openPct.toFixed(1)}}% open`;
@@ -523,6 +535,7 @@ function applyFrame(i) {{
   if (valveFrozen && nozzleFrozen) {{ badge.className = "freeze"; badge.textContent = "❄ VALVE + NOZZLE FREEZE"; }}
   else if (valveFrozen) {{ badge.className = "freeze"; badge.textContent = "❄ VALVE FREEZE (< 230 K)"; }}
   else if (nozzleFrozen) {{ badge.className = "freeze"; badge.textContent = iceVal > 0.25 ? "❄ NOZZLE PLUGGING" : "❄ NOZZLE FREEZE RISK"; }}
+  else if (isCoast) {{ badge.className = "coast"; badge.textContent = "⏩ COAST / THAWING"; }}
   else {{ badge.className = "ok"; badge.textContent = "NOMINAL FLOW"; }}
 
   document.getElementById("v_P").textContent = `${{DATA.P_MPa[i].toFixed(2)}} MPa`;
@@ -553,7 +566,10 @@ function animate(ts) {{
     if (lastTs === null) lastTs = ts;
     const dtSec = Math.min((ts - lastTs) / 1000.0, 0.25);
     lastTs = ts;
-    simTime += dtSec * speed;
+
+    const isCoast = DATA.phase[frame] === "coast";
+    const effSpeed = isCoast ? speed * DATA.coast_mult : speed;
+    simTime += dtSec * effSpeed;
 
     const tEnd = DATA.t[DATA.t.length - 1];
     if (simTime >= tEnd) {{
@@ -567,6 +583,10 @@ function animate(ts) {{
       let nextFrame = frame;
       while (nextFrame < DATA.t.length - 1 && DATA.t[nextFrame + 1] <= simTime) {{
         nextFrame++;
+        if (isCoast && DATA.phase[nextFrame] !== "coast") {{
+          simTime = DATA.t[nextFrame];
+          break;
+        }}
       }}
       if (nextFrame !== frame) {{
         frame = nextFrame;
