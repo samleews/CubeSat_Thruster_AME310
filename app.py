@@ -459,7 +459,11 @@ elif mode == "Mission Mode":
         ev = st.session_state.mission_eval
 
         st.subheader("Orbital Transfer Playback (Burn 1 → Coast → Burn 2)")
-        st.plotly_chart(plot_hohmann_animation(targets, res_m), use_container_width=True)
+        show_eclipse = bool(m_cfg["anomaly"] and m_cfg["anomaly"].get("coast_Q_wall_W", 1.0) == 0.0)
+        st.plotly_chart(
+            plot_hohmann_animation(targets, res_m, min_temp_K=c_req["min_T_K"], show_eclipse=show_eclipse),
+            use_container_width=True,
+        )
 
         st.markdown("---")
 
