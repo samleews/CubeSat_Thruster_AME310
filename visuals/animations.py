@@ -123,15 +123,16 @@ def plot_hohmann_animation(
         hoverinfo="skip",
     )
 
-    # 1. Optional Eclipse Shadow Cone (Umbra on upper-left coast quadrant)
+    # 1. Optional Eclipse Shadow (covers full upper-half coast phase, y >= 0)
     if show_eclipse:
-        shadow_x = [0.0, -r_earth, -2.1, -2.1, 0.0]
-        shadow_y = [r_earth, 0.0, 0.0, 2.1, r_earth]
+        shadow_x = [-2.1, 2.1, 2.1, -2.1, -2.1]
+        shadow_y = [0.0, 0.0, 2.1, 2.1, 0.0]
         eclipse_trace = go.Scatter(
             x=shadow_x,
             y=shadow_y,
+            mode="lines",
             fill="toself",
-            fillcolor="rgba(15, 23, 42, 0.65)",
+            fillcolor="rgba(15, 23, 42, 0.55)",
             line=dict(color="rgba(148, 163, 184, 0.35)", width=1, dash="dot"),
             name="Earth Eclipse (Q_wall = 0 W)",
             hoverinfo="skip",
@@ -272,8 +273,8 @@ def plot_hohmann_animation(
 
     fig = go.Figure(
         data=[
-            earth_trace,
             eclipse_trace,
+            earth_trace,
             orbit1_trace,
             orbit2_trace,
             orbit_actual_trace,
