@@ -292,20 +292,27 @@ def plot_hohmann_animation(
 
     fig.update_layout(
         template="plotly_dark",
-        height=490,
-        margin=dict(l=15, r=15, t=25, b=15),
+        height=560,
+        margin=dict(l=15, r=15, t=50, b=85),
         xaxis=dict(range=[-1.95, 1.95], visible=False, scaleanchor="y", scaleratio=1),
-        yaxis=dict(range=[-1.85, 1.85], visible=False),
-        legend=dict(orientation="h", yanchor="bottom", y=-0.02, xanchor="center", x=0.5, font=dict(size=11)),
+        yaxis=dict(range=[-1.75, 1.75], visible=False),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="center",
+            x=0.5,
+            font=dict(size=11),
+        ),
         annotations=[make_hud(0)],
         updatemenus=[
             dict(
                 type="buttons",
                 direction="left",
                 x=0.015,
-                y=0.03,
+                y=-0.04,
                 xanchor="left",
-                yanchor="bottom",
+                yanchor="top",
                 showactive=False,
                 bgcolor="#1e293b",
                 bordercolor="#475569",
@@ -330,10 +337,10 @@ def plot_hohmann_animation(
         sliders=[
             dict(
                 active=0,
-                x=0.46,
-                len=0.52,
-                y=0.03,
-                yanchor="bottom",
+                x=0.38,
+                len=0.60,
+                y=-0.02,
+                yanchor="top",
                 currentvalue=dict(visible=False),
                 pad=dict(t=0, b=0),
                 steps=[
