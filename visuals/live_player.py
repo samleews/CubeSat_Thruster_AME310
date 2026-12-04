@@ -461,7 +461,7 @@ function loop(ts) {{
     const dtSec = Math.min((ts - lastTs) / 1000.0, 0.25);
     lastTs = ts;
 
-    const isCoast = D.phase[frame] === "coast";
+    const isCoast = frame < D.t.length - 1 && D.phase[frame + 1] === "coast";
     const effSpeed = isCoast ? speed * D.coast_mult : speed;
     simTime += dtSec * effSpeed;
 
