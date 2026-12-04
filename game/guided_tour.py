@@ -70,27 +70,33 @@ GUIDED_STEPS = [
         "hint": "Enable Resistojet Heater in Core Controls and set Heater Power to at least 30 W (or click the Resistojet preset).",
     },
     {
-        "title": "Step 4 of 6 — Nozzle Freezing & 3D Thermal Model",
+        "title": "Step 4 of 6 — Nozzle Freezing, Efficiency Loss & 3D Thermal Model",
         "summary": (
             "When gas expands rapidly through the nozzle throat, static temperature $T^*$ drops sharply. "
-            "If $T^*$ falls below the freezing threshold ($215\\text{ K}$), solid buildup begins **plugging the throat** "
-            "and choking off thrust. Open the **🛰️ 3D Thermal CubeSat** tab below to watch this happen in real time."
+            "If $T^*$ falls below the freezing threshold ($215\\text{ K}$), frost collars begin **plugging the throat**, "
+            "increasing boundary-layer and shock losses that **degrade real-time nozzle efficiency $\\eta_N(t)$** and thrust. "
+            "Open the **🛰️ 3D Thermal CubeSat** view below and press **▶ Play** to watch this happen live."
         ),
-        "component_name": "Choked Nozzle & Dynamic Throat Plugging",
+        "component_name": "Choked Nozzle, Frost Plugging & Efficiency Degradation",
         "cv_type": "SSSF Nozzle + Transient Ice-Buildup State",
-        "equation": r"T^* = T_{0,\text{noz}}\left(\frac{2}{\gamma + 1}\right), \qquad \frac{d\alpha}{dt} = -k_{\text{ice}}\,\alpha\,(T_{\text{freeze}} - T^*)",
+        "equation": (
+            r"T^* = T_{0,\text{noz}}\left(\frac{2}{\gamma + 1}\right), \qquad "
+            r"\frac{d\alpha}{dt} = -k_{\text{ice}}\,\alpha\,(T_{\text{freeze}} - T^*), \qquad "
+            r"\eta_{N,\text{eff}}(t) = \eta_{N,0}\,(0.55 + 0.45\,\alpha(t))"
+        ),
         "physics": (
-            "Here $\\alpha(t) = A^*(t)/A^*_0$ is the open throat area fraction. As the tank cools during an aggressive, "
-            "unheated blowdown, $T^*$ drops below $T_{\\text{freeze}}$. In the **3D Thermal CubeSat** tab, you'll see "
-            "the tank shift from green to cryo-blue, a translucent frost collar grow around the throat, and the exhaust plume shrink."
+            "Here $\\alpha(t) = A^*(t)/A^*_0$ is the open throat area fraction. As frost accumulates below $T_{\\text{freeze}}$, "
+            "wall roughness and oblique shocks off the ice collar disrupt the designed expansion profile, dragging down "
+            "effective nozzle efficiency $\\eta_{N,\\text{eff}}(t)$ alongside thrust. Watch the purple **Effective Nozzle $\\eta_N(t)$** "
+            "and green **Open Area %** curves fall together while the 3D frost collar grows."
         ),
         "live_metrics": lambda res, cfg: (
             f"Min Throat $T^*$ = **{float(np.min(res.get('T_throat', res['T']))):.1f} K** | "
             f"Min Open Throat = **{100.0 * float(np.min(res.get('throat_open_frac', [1.0]))):.1f}%** | "
-            f"Plugged Final F = **{float(res.get('F_plugged', res['F'])[-1]):.2f} N**"
+            f"Min $\\eta_N(t)$ = **{100.0 * float(np.min(res.get('eta_eff', [0.92]))):.1f}%**"
         ),
         "check": lambda cfg: cfg["min_T"] < 235.0,
-        "prompt": "Click the **Freeze Risk** preset in the sidebar, then switch to the **🛰️ 3D Thermal CubeSat** tab to inspect the ice collar.",
+        "prompt": "Click the **Freeze Risk** preset in the sidebar, switch to **🛰️ 3D Thermal CubeSat**, and press **▶ Play** to watch the ice collar grow and $\\eta_N(t)$ drop.",
         "hint": "Click Freeze Risk at the top of the sidebar (large 2.0 mm throat, 0 W wall heat, no heater).",
     },
     {
@@ -98,22 +104,23 @@ GUIDED_STEPS = [
         "summary": (
             "Now fix the freezing failure you just triggered. You can protect the nozzle by **throttling flow** "
             "(enabling the Pressure Regulator or shrinking throat diameter $d^*$) and **adding heat** (Resistojet Heater). "
-            "Watch the 3D CubeSat's heater coils glow orange and the throat frost collar vanish."
+            "Watch the 3D CubeSat's heater coils glow orange, the frost collar vanish, and $\\eta_N(t)$ stay flat at its nominal value."
         ),
         "component_name": "Integrated Thermal & Flow Control",
         "cv_type": "Coupled Tank–Regulator–Heater–Nozzle System",
-        "equation": r"\dot{m} \propto \frac{P_{\text{reg}} A^*}{\sqrt{T_{\text{tank}}}}, \qquad T^* > T_{\text{freeze}} \implies \alpha(t) = 1.0",
+        "equation": r"\dot{m} \propto \frac{P_{\text{reg}} A^*}{\sqrt{T_{\text{tank}}}}, \qquad T^* > T_{\text{freeze}} \implies \alpha(t) = 1.0,\; \eta_{N,\text{eff}}(t) = \eta_{N,0}",
         "physics": (
             "Lowering $\\dot{m}$ reduces the rate of adiabatic cooling in the tank, while resistojet heating directly "
-            "raises $T^*$ at the throat. Balancing burn speed against thermal margin is the core trade-off in Mission Mode."
+            "raises $T^*$ at the throat so $\\alpha(t)$ remains at $100\\%$ and full nozzle efficiency $\\eta_{N,0}$ is preserved. "
+            "Balancing burn speed against thermal margin is the core trade-off in Mission Mode."
         ),
         "live_metrics": lambda res, cfg: (
             f"Min Throat $T^*$ = **{float(np.min(res.get('T_throat', res['T']))):.1f} K** | "
-            f"Min Open Throat = **{100.0 * float(np.min(res.get('throat_open_frac', [1.0]))):.1f}%** | "
+            f"Min $\\eta_N(t)$ = **{100.0 * float(np.min(res.get('eta_eff', [0.92]))):.1f}%** | "
             f"Status = **{'NOMINAL' if float(np.min(res.get('throat_open_frac', [1.0]))) > 0.95 else 'PLUGGING'}**"
         ),
         "check": lambda cfg: cfg["min_T"] >= 235.0 and (cfg["use_heater"] or cfg["use_regulator"]),
-        "prompt": "Enable the **Resistojet Heater** and/or **Pressure Regulator** until tank temperature stays ≥ 235 K and the 3D throat stays 100% open.",
+        "prompt": "Enable the **Resistojet Heater** and/or **Pressure Regulator** until tank temperature stays ≥ 235 K and $\\eta_N(t)$ stays flat at nominal efficiency.",
         "hint": "Click the Resistojet preset (or turn on both Regulator and Heater) to clear the freeze warning.",
     },
     {
