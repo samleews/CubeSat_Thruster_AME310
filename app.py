@@ -91,7 +91,7 @@ def stitch_two_stage_mission(res1: dict, res2: dict) -> dict:
     dv_offset = float(res1["dv"][-1])
     out = dict(res1)
 
-    for key in ["t", "P", "T", "m", "F", "isp", "dv", "mdot", "m_dot"]:
+    for key in ["t", "P", "T", "m", "F", "isp", "dv", "mdot", "m_dot", "Q_in", "E_out", "phase"]:
         if key in res1 and key in res2:
             a1 = np.asarray(res1[key])
             a2 = np.asarray(res2[key])[1:]  # avoid duplicating the junction point
@@ -560,8 +560,6 @@ elif mode == "Mission Mode":
             st.metric("Burn 2 Duration", f"{res_m['t_burn2_end'] - res_m['t_coast_end']:.1f} s")
             st.metric("Peak Specific Impulse", f"{res_m['isp'].max():.1f} s")
             st.metric("Min Effective η_N", f"{100.0 * float(np.min(res_m.get('eta_eff', [m_cfg['eta_nozzle']]))):.1f}%")
-
-        st.plotly_chart(plot_transient_dashboard(res_m), use_container_width=True)
 
     # Flight Test Log (Attempt History)
     if st.session_state.flight_log:

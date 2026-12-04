@@ -92,6 +92,7 @@ def _integrate_burn_segment(
     t_max: float,
     dv_target: float | None = None,
     n_points: int = 120,
+    phase_label: str = "burn",
 ) -> dict:
     """Integrate a single thruster burn segment with empty-tank and optional delta-v cutoffs."""
     R = gas.R
@@ -146,6 +147,7 @@ def _integrate_burn_segment(
             "t": t_arr, "P": P_arr, "T": T_arr, "m": m_arr,
             "F": z, "isp": z, "dv": z, "mdot": z, "m_dot": z,
             "Q_in": z, "E_out": z,
+            "phase": np.array([phase_label]),
             "Q_wall_total": 0.0, "Q_heater_total": 0.0, "Q_in_total": 0.0, "E_out_total": 0.0,
         }
 
@@ -197,6 +199,7 @@ def _integrate_burn_segment(
         "m_dot": mdot_arr,
         "Q_in": Q_in_arr,
         "E_out": E_out_arr,
+        "phase": np.full(len(t_eval), phase_label),
         "Q_wall_total": Q_wall_total,
         "Q_heater_total": Q_heater_total,
         "Q_in_total": Q_wall_total,
@@ -240,6 +243,7 @@ def _integrate_coast_segment(
         "m_dot": z,
         "Q_in": Q_in_arr,
         "E_out": z,
+        "phase": np.full(len(t_eval), "coast"),
         "Q_wall_total": Q_wall_total,
         "Q_heater_total": 0.0,
         "Q_in_total": Q_wall_total,
@@ -252,7 +256,7 @@ def _concat_segments(segments: list[dict]) -> dict:
     out = {}
     t_list, P_list, T_list, m_list = [], [], [], []
     F_list, isp_list, dv_list, mdot_list = [], [], [], []
-    qin_list, eout_list = [], []
+    qin_list, eout_list, phase_list = [], [], []
     t_offset = 0.0
     dv_offset = 0.0
     qin_offset = 0.0
@@ -274,6 +278,7 @@ def _concat_segments(segments: list[dict]) -> dict:
         mdot_list.append(seg["mdot"][sl])
         qin_list.append(seg["Q_in"][sl] + qin_offset)
         eout_list.append(seg["E_out"][sl] + eout_offset)
+        phase_list.append(seg["phase"][sl])
 
         t_offset += float(seg["t"][-1])
         dv_offset += float(seg["dv"][-1])
@@ -297,6 +302,7 @@ def _concat_segments(segments: list[dict]) -> dict:
         "m_dot": mdot_all,
         "Q_in": np.concatenate(qin_list),
         "E_out": np.concatenate(eout_list),
+        "phase": np.concatenate(phase_list),
         "m_init": float(segments[0]["m"][0]),
         "Q_wall_total": Q_wall_tot,
         "Q_heater_total": Q_htr_tot,
@@ -345,6 +351,7 @@ def simulate_freeplay_blowdown(
         t_max=burn_duration,
         dv_target=None,
         n_points=n_frames,
+        phase_label="burn",
     )
     seg["m_init"] = float(m_init)
     return seg
@@ -390,6 +397,7 @@ def simulate_hohmann_mission(
         t_max=max_burn_s,
         dv_target=dv1_target,
         n_points=90,
+        phase_label="burn1",
     )
     segments = [seg1]
     t_burn1_end = float(seg1["t"][-1])
@@ -430,6 +438,7 @@ def simulate_hohmann_mission(
             t_max=max_burn_s,
             dv_target=dv2_target,
             n_points=90,
+            phase_label="burn2",
         )
         segments.append(seg2)
         t_burn2_end = t_coast_end + float(seg2["t"][-1])
