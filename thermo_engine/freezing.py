@@ -1,0 +1,64 @@
+import numpy as np
+
+
+def throat_static_temp(T_tank: float, gamma: float, cp: float, mdot: float, Q_heater: float) -> float:
+    """Compute nozzle throat static temperature T* [K] including resistojet heating."""
+    dT_heater = (Q_heater / (mdot * cp)) if (Q_heater > 0.0 and mdot > 1e-9) else 0.0
+    T0_nozzle = T_tank + min(dT_heater, 600.0)  # cap unrealistic spikes at near-zero mdot
+    return T0_nozzle * (2.0 / (gamma + 1.0))
+
+
+def throat_plugging_rate(
+    alpha: float,
+    T_throat: float,
+    T_freeze: float = 215.0,
+    k_ice: float = 1.2e-3,
+    k_melt: float = 2.0e-3,
+) -> float:
+    """
+    Rate of change d(alpha)/dt for open throat area fraction alpha = A*(t) / A*_0.
+    - Freezes/plugs when T_throat < T_freeze
+    - Thaws when T_throat > T_freeze and ice is present
+    """
+    if T_throat < T_freeze and alpha > 0.05:
+        return -k_ice * alpha * (T_freeze - T_throat)
+    if T_throat > T_freeze and alpha < 1.0:
+        return k_melt * (1.0 - alpha) * (T_throat - T_freeze)
+    return 0.0
+
+
+def apply_post_freeze_telemetry(
+    res: dict,
+    gamma: float,
+    cp: float,
+    Q_heater: float,
+    T_freeze: float = 215.0,
+    k_ice: float = 1.2e-3,
+) -> dict:
+    """
+    Quick drop-in helper if you want freezing telemetry immediately without rewriting solve_ivp:
+    integrates throat plugging along an existing simulation result and scales thrust accordingly.
+    """
+    t = np.asarray(res["t"], dtype=float)
+    T = np.asarray(res["T"], dtype=float)
+    F = np.asarray(res["F"], dtype=float)
+    mdot = np.asarray(res.get("mdot", res.get("m_dot", np.zeros_like(t))), dtype=float)
+
+    n = len(t)
+    T_throat = np.zeros(n)
+    alpha = np.ones(n)
+
+    for i in range(n):
+        Q_active = Q_heater if F[i] > 1e-4 else 0.0
+        T_throat[i] = throat_static_temp(T[i], gamma, cp, mdot[i], Q_active)
+        if i > 0:
+            dt = t[i] - t[i - 1]
+            d_alpha = throat_plugging_rate(alpha[i - 1], T_throat[i - 1], T_freeze=T_freeze, k_ice=k_ice)
+            alpha[i] = float(np.clip(alpha[i - 1] + d_alpha * dt, 0.05, 1.0))
+
+    out = dict(res)
+    out["T_throat"] = T_throat
+    out["throat_open_frac"] = alpha
+    out["ice_buildup"] = 1.0 - alpha
+    out["F_plugged"] = F * alpha
+    return out

@@ -1,82 +1,140 @@
+import numpy as np
+
 GUIDED_STEPS = [
     {
-        "title": "Step 1 of 5 — Transient Propellant Tank",
-        "component_name": "Propellant Tank (Transient Control Volume)",
-        "cv_type": "Variable-Mass Transient Control Volume",
-        "equation": r"\frac{dm}{dt} = -\dot{m}, \qquad \frac{dT}{dt} = \frac{\dot{Q}_{\text{wall}}}{m c_v} - (\gamma - 1)\frac{T}{m}\dot{m}",
-        "physics": (
-            "As propellant exits the rigid tank, the remaining gas expands internally to push mass out the nozzle, "
-            "causing **adiabatic blowdown cooling**. Ambient wall heating ($\\dot{Q}_{\\text{wall}}$) offsets this drop "
-            "and warms the gas during coast phases."
+        "title": "Step 1 of 6 — Pressurized Tank (Unregulated Blowdown)",
+        "summary": (
+            "Start with the simplest configuration: a pressurized cold-gas tank venting directly through a nozzle. "
+            "Watch the **2D Live Blowdown** chart as tank pressure and temperature drop together during expansion."
         ),
-        "summary": "Start with an unregulated nitrogen blowdown to observe how tank pressure and temperature decay together as propellant mass leaves.",
-        "prompt": "Press Play on the live player below and watch tank pressure and temperature drop over the 90 s burn.",
-        "hint": "Click the **Baseline** preset in the sidebar if you changed any settings.",
-        "check": lambda cfg: not cfg["use_regulator"] and not cfg["use_heater"],
-        "live_metrics": lambda res, cfg: f"Initial Mass: `{res['m_init']:.3f} kg`  |  Final Temp: `{res['T'][-1]:.1f} K`  |  Min Temp: `{res['T'].min():.1f} K`",
+        "component_name": "Variable-Mass Propellant Tank",
+        "cv_type": "Transient Control Volume (Unsteady, Variable Mass)",
+        "equation": r"\frac{d(m u)}{dt} = \dot{Q}_{\text{wall}} - \dot{m} h_{\text{tank}}, \qquad P = \frac{m R T}{V}",
+        "physics": (
+            "As propellant leaves the tank, the remaining gas expands to fill the fixed volume $V$. "
+            "Without enough ambient wall heat ($\\dot{Q}_{\\text{wall}}$), this expansion cools the gas rapidly, "
+            "causing both tank pressure $P(t)$ and thrust $F(t)$ to decay over time."
+        ),
+        "live_metrics": lambda res, cfg: (
+            f"Final P = **{res['P'][-1]/1e6:.2f} MPa** | "
+            f"Min Tank T = **{res['T'].min():.1f} K** | "
+            f"Peak Thrust = **{res['F'].max():.2f} N**"
+        ),
+        "check": lambda cfg: (not cfg["use_regulator"]) and (not cfg["use_heater"]),
+        "prompt": "Click the **Baseline** preset in the sidebar (Regulator OFF, Heater OFF) and observe the blowdown curve.",
+        "hint": "Turn off both the Pressure Regulator and Resistojet Heater in Core Controls, or click Baseline.",
     },
     {
-        "title": "Step 2 of 5 — Pressure Regulator",
-        "component_name": "Pressure Regulator (SSSF Throttling Valve)",
-        "cv_type": "Steady-State Steady-Flow (Isenthalpic)",
-        "equation": r"h_1 = h_2 \;\; (T_2 = T_1), \qquad \dot{S}_{\text{gen,reg}} = -\dot{m} R \ln\left(\frac{P_c}{P}\right) \ge 0",
-        "physics": (
-            "Throttles high tank pressure down to a constant chamber setpoint ($P_c = P_{\\text{reg}}$) for steady, "
-            "predictable thrust until $P_{\\text{tank}}$ drops below $P_{\\text{reg}}$. Because throttling is irreversible, "
-            "it generates entropy ($\\dot{S}_{\\text{gen,reg}} > 0$) without doing shaft work."
+        "title": "Step 2 of 6 — Pressure Regulator (Flattening Thrust)",
+        "summary": (
+            "Unregulated blowdown creates a huge initial thrust spike that can damage delicate CubeSat payloads. "
+            "A **Pressure Regulator** throttles the gas to a steady downstream pressure."
         ),
-        "summary": "Unregulated blowdown produces a huge initial thrust spike that decays rapidly. A regulator flattens the thrust profile for easier attitude control.",
-        "prompt": "Toggle **Enable Pressure Regulator** ON in Core Controls and observe the flat thrust plateau.",
-        "hint": "Turn on **Enable Pressure Regulator** (e.g., 5.0 MPa setpoint) in the sidebar.",
-        "check": lambda cfg: cfg["use_regulator"],
-        "live_metrics": lambda res, cfg: f"Status: `{'ACTIVE' if cfg['use_regulator'] else 'BYPASSED'}`  |  Peak Thrust: `{res['F'].max():.2f} N`  |  Final Thrust: `{res['F'][-1]:.2f} N`",
+        "component_name": "Isenthalpic Pressure Regulator",
+        "cv_type": "SSSF Control Volume (Throttling Valve, Adiabatic)",
+        "equation": r"h_{\text{in}} = h_{\text{out}} \implies T_{\text{out}} = T_{\text{in}} \quad (\text{Ideal Gas}), \qquad \dot{S}_{\text{gen}} = \dot{m} R \ln\!\left(\frac{P_{\text{in}}}{P_{\text{out}}}\right) > 0",
+        "physics": (
+            "Throttling drops the pressure feeding the nozzle while keeping enthalpy constant. "
+            "This caps peak thrust $F(t)$ to a flat plateau and lowers mass flow rate $\\dot{m}$, "
+            "which slows down adiabatic cooling in the tank."
+        ),
+        "live_metrics": lambda res, cfg: (
+            f"Regulator = **{'ON' if cfg['use_regulator'] else 'OFF'}** | "
+            f"Peak Thrust = **{res['F'].max():.2f} N** | "
+            f"Min Tank T = **{res['T'].min():.1f} K**"
+        ),
+        "check": lambda cfg: bool(cfg["use_regulator"]),
+        "prompt": "Toggle **Enable Pressure Regulator** ON in the sidebar and watch the thrust profile flatten out.",
+        "hint": "Look under Core Controls in the left sidebar and flip Enable Pressure Regulator.",
     },
     {
-        "title": "Step 3 of 5 — Resistojet Heater",
-        "component_name": "Resistojet Heater (SSSF Electrical Heat Addition)",
-        "cv_type": "Steady-State Steady-Flow (Isobaric Heating)",
-        "equation": r"T_{0,\text{exit}} = T + \frac{\dot{Q}_{\text{heater}}}{\dot{m} c_p}",
-        "physics": (
-            "Adds electrical power ($\\dot{Q}_{\\text{heater}}$) to raise the stagnation temperature entering the nozzle. "
-            "Because exhaust velocity scales with $\\sqrt{T_{0,\\text{exit}}}$, heating increases specific impulse ($I_{sp}$) "
-            "and total $\\Delta v$, especially late in the burn when $\\dot{m}$ is smaller."
+        "title": "Step 3 of 6 — Resistojet Heater (Boosting Specific Impulse)",
+        "summary": (
+            "Cold-gas thrusters are simple but have low exhaust velocity. Adding an electrical **Resistojet Heater** "
+            "upstream of the nozzle raises stagnation temperature $T_0$, increasing specific impulse ($I_{sp}$) and $\\Delta v$."
         ),
-        "summary": "Turn a cold-gas thruster into a resistojet by heating the propellant stream right before it enters the nozzle.",
-        "prompt": "Toggle **Enable Resistojet Heater** ON and set Heater Power to at least **25 W**.",
-        "hint": "Enable **Resistojet Heater** in Core Controls or click the **Resistojet** preset.",
-        "check": lambda cfg: cfg["use_heater"] and cfg["Q_heater"] >= 25.0,
-        "live_metrics": lambda res, cfg: f"Heater Power: `{cfg['Q_heater']:.0f} W`  |  Peak Isp: `{res['isp'].max():.1f} s`  |  Total Δv: `{res['dv'][-1]:.2f} m/s`",
+        "component_name": "Electrical Resistojet Heater",
+        "cv_type": "SSSF Control Volume (Isobaric Heat Addition)",
+        "equation": r"\dot{Q}_{\text{heater}} = \dot{m} c_p (T_{0,\text{noz}} - T_{\text{tank}}), \qquad I_{sp} \propto \sqrt{\frac{T_{0,\text{noz}}}{M}}",
+        "physics": (
+            "Heating the gas right before the nozzle increases its thermal energy, which converts into higher "
+            "kinetic energy during expansion. Higher $I_{sp}$ means you get more $\\Delta v$ per kilogram of propellant."
+        ),
+        "live_metrics": lambda res, cfg: (
+            f"Heater = **{cfg['Q_heater']:.0f} W** | "
+            f"Peak $I_{{sp}}$ = **{res['isp'].max():.1f} s** | "
+            f"Total $\\Delta v$ = **{res['dv'][-1]:.2f} m/s**"
+        ),
+        "check": lambda cfg: bool(cfg["use_heater"]) and cfg["Q_heater"] >= 30.0,
+        "prompt": "Toggle **Enable Resistojet Heater** ON (≥ 30 W) and watch $I_{sp}$ and $\\Delta v$ jump.",
+        "hint": "Enable Resistojet Heater in Core Controls and set Heater Power to at least 30 W (or click the Resistojet preset).",
     },
     {
-        "title": "Step 4 of 5 — Choked Vacuum C-D Nozzle",
-        "component_name": "Converging-Diverging Nozzle (SSSF Supersonic Expansion)",
-        "cv_type": "Steady-State Steady-Flow (Adiabatic Choked Flow)",
-        "equation": r"\dot{m} = \frac{P_c A^*}{\sqrt{T_{0,\text{exit}}}}\sqrt{\frac{\gamma}{R}}\left(\frac{2}{\gamma+1}\right)^{\frac{\gamma+1}{2(\gamma-1)}}, \qquad F = \dot{m} v_e + P_e A_e",
-        "physics": (
-            "Exhausting into vacuum ($P_a = 0$) keeps the throat choked ($M^* = 1$). Mass flow rate and thrust scale "
-            "linearly with throat area $A^* \\propto (d^*)^2$. Larger throats deliver more thrust but empty the tank faster, "
-            "driving rapid adiabatic cooling below the **230 K valve-freezing limit**."
+        "title": "Step 4 of 6 — Nozzle Freezing & 3D Thermal Model",
+        "summary": (
+            "When gas expands rapidly through the nozzle throat, static temperature $T^*$ drops sharply. "
+            "If $T^*$ falls below the freezing threshold ($215\\text{ K}$), solid buildup begins **plugging the throat** "
+            "and choking off thrust. Open the **🛰️ 3D Thermal CubeSat** tab below to watch this happen in real time."
         ),
-        "summary": "Explore how nozzle throat sizing controls both thrust magnitude and the risk of freezing the propellant valve.",
-        "prompt": "Trigger a **Valve Freeze Warning (< 230 K)** by enlarging the throat diameter or using the Freeze Risk preset.",
-        "hint": "Click the **Freeze Risk** preset in the sidebar, or open **Nozzle Geometry** in the sidebar and set Throat Diameter ≥ 1.8 mm.",
-        "check": lambda cfg: cfg["min_T"] < 230.0 or cfg["d_throat_mm"] >= 1.8,
-        "live_metrics": lambda res, cfg: f"Throat d*: `{cfg['d_throat_mm']:.1f} mm`  |  Peak Thrust: `{res['F'].max():.2f} N`  |  Valve Freeze: `{'YES (< 230 K)' if res['T'].min() < 230 else 'NO'}`",
+        "component_name": "Choked Nozzle & Dynamic Throat Plugging",
+        "cv_type": "SSSF Nozzle + Transient Ice-Buildup State",
+        "equation": r"T^* = T_{0,\text{noz}}\left(\frac{2}{\gamma + 1}\right), \qquad \frac{d\alpha}{dt} = -k_{\text{ice}}\,\alpha\,(T_{\text{freeze}} - T^*)",
+        "physics": (
+            "Here $\\alpha(t) = A^*(t)/A^*_0$ is the open throat area fraction. As the tank cools during an aggressive, "
+            "unheated blowdown, $T^*$ drops below $T_{\\text{freeze}}$. In the **3D Thermal CubeSat** tab, you'll see "
+            "the tank shift from green to cryo-blue, a translucent frost collar grow around the throat, and the exhaust plume shrink."
+        ),
+        "live_metrics": lambda res, cfg: (
+            f"Min Throat $T^*$ = **{float(np.min(res.get('T_throat', res['T']))):.1f} K** | "
+            f"Min Open Throat = **{100.0 * float(np.min(res.get('throat_open_frac', [1.0]))):.1f}%** | "
+            f"Plugged Final F = **{float(res.get('F_plugged', res['F'])[-1]):.2f} N**"
+        ),
+        "check": lambda cfg: cfg["min_T"] < 235.0,
+        "prompt": "Click the **Freeze Risk** preset in the sidebar, then switch to the **🛰️ 3D Thermal CubeSat** tab to inspect the ice collar.",
+        "hint": "Click Freeze Risk at the top of the sidebar (large 2.0 mm throat, 0 W wall heat, no heater).",
     },
     {
-        "title": "Step 5 of 5 — Coupled System Trade-Offs",
-        "component_name": "Integrated Spacecraft Propulsion System",
-        "cv_type": "Coupled Transient Tank + SSSF Thruster",
-        "equation": r"\frac{d(\Delta v)}{dt} = \frac{F}{m_{\text{dry}} + m(t)}, \qquad I_{sp} = \frac{F}{\dot{m} g_0}",
-        "physics": (
-            "Mission performance depends on both **specific impulse** (favors low molar mass like Helium) and "
-            "**stored propellant mass** in a fixed tank volume (favors higher molar mass like Nitrogen or Argon). "
-            "Use Case A and Case B to compare configurations directly."
+        "title": "Step 5 of 6 — Preventing Freezing (Thermal Mitigation)",
+        "summary": (
+            "Now fix the freezing failure you just triggered. You can protect the nozzle by **throttling flow** "
+            "(enabling the Pressure Regulator or shrinking throat diameter $d^*$) and **adding heat** (Resistojet Heater). "
+            "Watch the 3D CubeSat's heater coils glow orange and the throat frost collar vanish."
         ),
-        "summary": "Save two different thruster configurations to compare their $\\Delta v$, thrust, and thermal curves side-by-side.",
-        "prompt": "Click **Save as Case A**, change a setting (like propellant or heater power), click **Save as Case B**, then open **Comparison Mode**.",
-        "hint": "Use the **💾 Save as Case A** and **💾 Save as Case B** buttons above this box.",
+        "component_name": "Integrated Thermal & Flow Control",
+        "cv_type": "Coupled Tank–Regulator–Heater–Nozzle System",
+        "equation": r"\dot{m} \propto \frac{P_{\text{reg}} A^*}{\sqrt{T_{\text{tank}}}}, \qquad T^* > T_{\text{freeze}} \implies \alpha(t) = 1.0",
+        "physics": (
+            "Lowering $\\dot{m}$ reduces the rate of adiabatic cooling in the tank, while resistojet heating directly "
+            "raises $T^*$ at the throat. Balancing burn speed against thermal margin is the core trade-off in Mission Mode."
+        ),
+        "live_metrics": lambda res, cfg: (
+            f"Min Throat $T^*$ = **{float(np.min(res.get('T_throat', res['T']))):.1f} K** | "
+            f"Min Open Throat = **{100.0 * float(np.min(res.get('throat_open_frac', [1.0]))):.1f}%** | "
+            f"Status = **{'NOMINAL' if float(np.min(res.get('throat_open_frac', [1.0]))) > 0.95 else 'PLUGGING'}**"
+        ),
+        "check": lambda cfg: cfg["min_T"] >= 235.0 and (cfg["use_heater"] or cfg["use_regulator"]),
+        "prompt": "Enable the **Resistojet Heater** and/or **Pressure Regulator** until tank temperature stays ≥ 235 K and the 3D throat stays 100% open.",
+        "hint": "Click the Resistojet preset (or turn on both Regulator and Heater) to clear the freeze warning.",
+    },
+    {
+        "title": "Step 6 of 6 — Trade-Off Comparison & Mission Mode",
+        "summary": (
+            "Real propulsion design is about comparing trade-offs. Save two different configurations as **Case A** and "
+            "**Case B** to overlay them in **Comparison Mode**, then head to **Mission Mode** to fly 4 escalating Hohmann transfers."
+        ),
+        "component_name": "System-Level Trade Study",
+        "cv_type": "Multi-Case Performance & Conservation Audit",
+        "equation": r"\Delta v = I_{sp} g_0 \ln\!\left(\frac{m_{\text{dry}} + m_{p,0}}{m_{\text{dry}} + m_{p,f}}\right)",
+        "physics": (
+            "Overlaying an unregulated cold-gas run against a regulated resistojet run makes the trade-off between "
+            "thrust, burn duration, battery energy, and propellant margin immediately visible."
+        ),
+        "live_metrics": lambda res, cfg: (
+            f"Case A: **{'Saved ✅' if cfg['has_case_a'] else 'Empty'}** | "
+            f"Case B: **{'Saved ✅' if cfg['has_case_b'] else 'Empty'}**"
+        ),
         "check": lambda cfg: cfg["has_case_a"] and cfg["has_case_b"],
-        "live_metrics": lambda res, cfg: f"Total Δv: `{res['dv'][-1]:.2f} m/s`  |  Propellant Used: `{res['m_init'] - res['m'][-1]:.3f} kg`  |  Saved Cases: `{'A' if cfg['has_case_a'] else '—'} / {'B' if cfg['has_case_b'] else '—'}`",
+        "prompt": "Click **💾 Save as Case A**, change a setting (or preset), and click **💾 Save as Case B**—then try **Comparison Mode** and **Mission Mode**!",
+        "hint": "Use the two Save buttons directly above this walkthrough card.",
     },
 ]

@@ -4,6 +4,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from thermo_engine.fluid_props import PROPELLANTS, get_propellant
+from thermo_engine.freezing import apply_post_freeze_telemetry
 from thermo_engine.hohmann import compute_hohmann_targets
 from thermo_engine.tank_transient import simulate_freeplay_blowdown, simulate_hohmann_mission
 from thermo_engine.validation import audit_conservation, audit_second_law
@@ -14,6 +15,7 @@ from visuals.plots import (
     plot_comparison_overlay,
 )
 from visuals.animations import plot_hohmann_animation
+from visuals.cubesat_3d import render_cubesat_3d
 from visuals.live_player import render_live_freeplay_player
 from game.guided_tour import GUIDED_STEPS
 from game.missions import MISSIONS, evaluate_mission
@@ -248,6 +250,7 @@ def run_freeplay():
 # ==========================================
 if mode == "Free-Play Mode":
     res = run_freeplay()
+    res = apply_post_freeze_telemetry(res, gas.gamma, gas.cp, Q_heater, T_freeze=215.0)
 
     top_l, top_r1, top_r2 = st.columns([2.4, 1.0, 1.0])
     guided_on = top_l.toggle("🧭 Guided Component Walkthrough", value=True)
@@ -300,15 +303,27 @@ if mode == "Free-Play Mode":
             else:
                 st.info(f"🎯 **Try This:** {step['prompt']}\n\n*Hint: {step['hint']}*")
 
-    html_player = render_live_freeplay_player(
-        res=res,
-        gas_name=gas.name,
-        use_regulator=use_regulator,
-        use_heater=use_heater,
-        Q_heater=Q_heater,
-        burn_duration=burn_duration,
-    )
-    components.html(html_player, height=665)
+    tab_2d, tab_3d = st.tabs(["📊 2D Live Blowdown", "🛰️ 3D Thermal CubeSat"])
+    with tab_2d:
+        html_player = render_live_freeplay_player(
+            res=res,
+            gas_name=gas.name,
+            use_regulator=use_regulator,
+            use_heater=use_heater,
+            Q_heater=Q_heater,
+            burn_duration=burn_duration,
+        )
+        components.html(html_player, height=665)
+    with tab_3d:
+        html_3d = render_cubesat_3d(
+            res=res,
+            gas_gamma=gas.gamma,
+            use_regulator=use_regulator,
+            use_heater=use_heater,
+            Q_heater=Q_heater,
+            T_freeze=215.0,
+        )
+        components.html(html_3d, height=555)
 
 # ==========================================
 # 2. MISSION MODE (INTERACTIVE TWO-STAGE HOHMANN)
@@ -402,10 +417,18 @@ elif mode == "Mission Mode":
             u1, u2, u3 = st.columns([1.2, 1.2, 1.4])
             with u1:
                 b2_reg_on = st.toggle("Burn 2 Regulator", value=s1m["use_reg_b1"], key=f"b2_reg_{mission_key}")
-                b2_P_reg = st.slider("Burn 2 Reg Setpoint [MPa]", 0.5, 15.0, value=float(s1m["P_reg_b1"]), step=0.5, disabled=not b2_reg_on, key=f"b2_preg_{mission_key}")
+                b2_P_reg = st.slider(
+                    "Burn 2 Reg Setpoint [MPa]", 0.5, 15.0,
+                    value=float(s1m["P_reg_b1"]), step=0.5,
+                    disabled=not b2_reg_on, key=f"b2_preg_{mission_key}",
+                )
             with u2:
                 b2_htr_on = st.toggle("Burn 2 Heater", value=(s1m["Q_heater_b1"] > 0), key=f"b2_htr_{mission_key}")
-                b2_Q_htr = st.slider("Burn 2 Heater [W]", 0.0, max_b2_htr, value=min(float(s1m["Q_heater_b1"]), max_b2_htr), step=5.0, disabled=not b2_htr_on, key=f"b2_qhtr_{mission_key}")
+                b2_Q_htr = st.slider(
+                    "Burn 2 Heater [W]", 0.0, max_b2_htr,
+                    value=min(float(s1m["Q_heater_b1"]), max_b2_htr), step=5.0,
+                    disabled=not b2_htr_on, key=f"b2_qhtr_{mission_key}",
+                )
             with u3:
                 st.write("")
                 st.write("")
