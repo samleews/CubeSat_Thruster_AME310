@@ -78,6 +78,7 @@ METRIC_CONFIG = {
     "Propellant Mass m(t) [kg]": ("m", 1.0, "#a78bfa"),
     "Thruster Force F(t) [N]": ("F", 1.0, "#e879f9"),
     "Specific Impulse Isp [s]": ("isp", 1.0, "#facc15"),
+    "Nozzle Efficiency η_N": ("eta_eff", "Nozzle Efficiency η_N", 1.0)
 }
 
 def plot_single_live_metric(res: dict, metric_label: str, idx: int) -> go.Figure:
@@ -161,5 +162,49 @@ def plot_comparison_overlay(case_a: dict, case_b: dict, metric_label: str) -> go
         height=400,
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
         margin=dict(l=50, r=25, t=60, b=45),
+    )
+    return fig
+
+def plot_nozzle_efficiency_tracker(res: dict) -> go.Figure:
+    """Plot real-time effective nozzle efficiency η_N(t) and open throat area %."""
+    t = res["t"]
+    eta_pct = 100.0 * res.get("eta_eff", [0.92] * len(t))
+    open_pct = 100.0 * res.get("throat_open_frac", [1.0] * len(t))
+    T_throat = res.get("T_throat", res["T"])
+
+    fig = make_subplots(
+        rows=1, cols=2,
+        subplot_titles=("Real-Time Nozzle Efficiency η_N(t)", "Throat Temperature T* & Open Area"),
+        specs=[[{"secondary_y": False}, {"secondary_y": True}]],
+    )
+
+    # Left: Effective Nozzle Efficiency
+    fig.add_trace(
+        go.Scatter(x=t, y=eta_pct, mode="lines", name="Effective η_N [%]", line=dict(color="#a855f7", width=2.5)),
+        row=1, col=1,
+    )
+
+    # Right: Throat Temp (left y) + Open Throat % (right y)
+    fig.add_trace(
+        go.Scatter(x=t, y=T_throat, mode="lines", name="Throat Temp T* [K]", line=dict(color="#38bdf8", width=2.2)),
+        row=1, col=2, secondary_y=False,
+    )
+    fig.add_hline(y=215.0, line_dash="dash", line_color="#ef4444", annotation_text="Freeze (215 K)", row=1, col=2)
+    fig.add_trace(
+        go.Scatter(x=t, y=open_pct, mode="lines", name="Open Throat [%]", line=dict(color="#22c55e", width=2.0, dash="dot")),
+        row=1, col=2, secondary_y=True,
+    )
+
+    fig.update_yaxes(title_text="Efficiency [%]", range=[40, 102], row=1, col=1)
+    fig.update_yaxes(title_text="Throat Temp [K]", row=1, col=2, secondary_y=False)
+    fig.update_yaxes(title_text="Open Area [%]", range=[0, 105], row=1, col=2, secondary_y=True)
+    fig.update_xaxes(title_text="Time [s]", row=1, col=1)
+    fig.update_xaxes(title_text="Time [s]", row=1, col=2)
+
+    fig.update_layout(
+        template="plotly_dark",
+        height=310,
+        margin=dict(l=40, r=40, t=40, b=35),
+        legend=dict(orientation="h", yanchor="bottom", y=1.08, xanchor="center", x=0.5),
     )
     return fig

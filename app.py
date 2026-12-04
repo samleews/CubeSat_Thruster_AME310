@@ -13,7 +13,8 @@ from visuals.plots import (
     plot_energy_balance,
     plot_transient_dashboard,
     plot_comparison_overlay,
-)
+    plot_nozzle_efficiency_tracker,
+) 
 from visuals.animations import plot_hohmann_animation
 from visuals.cubesat_3d import render_cubesat_3d
 from visuals.live_player import render_live_freeplay_player
@@ -250,7 +251,9 @@ def run_freeplay():
 # ==========================================
 if mode == "Free-Play Mode":
     res = run_freeplay()
-    res = apply_post_freeze_telemetry(res, gas.gamma, gas.cp, Q_heater, T_freeze=215.0)
+    res = apply_post_freeze_telemetry(
+        res, gas.gamma, gas.cp, Q_heater, eta_nozzle=eta_nozzle, T_freeze=215.0
+    )
 
     top_l, top_r1, top_r2 = st.columns([2.4, 1.0, 1.0])
     guided_on = top_l.toggle("🧭 Guided Component Walkthrough", value=True)
@@ -314,6 +317,8 @@ if mode == "Free-Play Mode":
             burn_duration=burn_duration,
         )
         components.html(html_player, height=665)
+        st.plotly_chart(plot_nozzle_efficiency_tracker(res), use_container_width=True)
+
     with tab_3d:
         html_3d = render_cubesat_3d(
             res=res,
@@ -324,6 +329,8 @@ if mode == "Free-Play Mode":
             T_freeze=215.0,
         )
         components.html(html_3d, height=555)
+        st.plotly_chart(plot_nozzle_efficiency_tracker(res), use_container_width=True)
+        st.plotly_chart(plot_transient_dashboard(res), use_container_width=True)
 
 # ==========================================
 # 2. MISSION MODE (INTERACTIVE TWO-STAGE HOHMANN)

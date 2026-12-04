@@ -32,12 +32,13 @@ def apply_post_freeze_telemetry(
     gamma: float,
     cp: float,
     Q_heater: float,
+    eta_nozzle: float = 0.92,
     T_freeze: float = 215.0,
     k_ice: float = 1.2e-3,
 ) -> dict:
     """
-    Quick drop-in helper if you want freezing telemetry immediately without rewriting solve_ivp:
-    integrates throat plugging along an existing simulation result and scales thrust accordingly.
+    Integrate throat plugging along a simulation result, scaling thrust and
+    computing real-time effective nozzle efficiency eta_eff(t).
     """
     t = np.asarray(res["t"], dtype=float)
     T = np.asarray(res["T"], dtype=float)
@@ -56,9 +57,13 @@ def apply_post_freeze_telemetry(
             d_alpha = throat_plugging_rate(alpha[i - 1], T_throat[i - 1], T_freeze=T_freeze, k_ice=k_ice)
             alpha[i] = float(np.clip(alpha[i - 1] + d_alpha * dt, 0.05, 1.0))
 
+    # Two-phase & throat-distortion efficiency penalty as ice builds up
+    eta_eff = eta_nozzle * (0.55 + 0.45 * alpha)
+
     out = dict(res)
     out["T_throat"] = T_throat
     out["throat_open_frac"] = alpha
     out["ice_buildup"] = 1.0 - alpha
     out["F_plugged"] = F * alpha
+    out["eta_eff"] = eta_eff
     return out

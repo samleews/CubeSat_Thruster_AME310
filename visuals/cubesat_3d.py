@@ -9,14 +9,14 @@ def render_cubesat_3d(
     use_heater: bool = False,
     Q_heater: float = 0.0,
     T_freeze: float = 215.0,
+    T_valve_freeze: float = 230.0,
 ) -> str:
-    """Return self-contained Three.js HTML for an interactive 3D thermal CubeSat & thruster."""
+    """Return self-contained Three.js HTML for an interactive 3D thermal CubeSat with valve/nozzle freezing and callouts."""
     t = np.asarray(res["t"], dtype=float)
     T_tank = np.asarray(res["T"], dtype=float)
     P_MPa = np.asarray(res["P"], dtype=float) / 1e6
     F = np.asarray(res.get("F_plugged", res["F"]), dtype=float)
 
-    # Fallback throat temperature & ice buildup if freezing helper wasn't run
     if "T_throat" in res:
         T_throat = np.asarray(res["T_throat"], dtype=float)
     else:
@@ -27,7 +27,9 @@ def render_cubesat_3d(
     else:
         ice = np.clip((T_freeze - T_throat) / 45.0, 0.0, 0.95)
 
-    # Downsample to ~120 frames for lightweight JSON transfer
+    # Valve frost intensity grows as tank/valve temperature drops below T_valve_freeze
+    valve_ice = np.clip((T_valve_freeze - T_tank) / 25.0, 0.0, 1.0)
+
     n = len(t)
     idx = np.linspace(0, n - 1, min(n, 120), dtype=int)
     payload = {
@@ -38,10 +40,12 @@ def render_cubesat_3d(
         "F": np.round(F[idx], 3).tolist(),
         "F_max": float(max(F.max(), 1e-3)),
         "ice": np.round(ice[idx], 3).tolist(),
+        "valve_ice": np.round(valve_ice[idx], 3).tolist(),
         "use_regulator": bool(use_regulator),
         "use_heater": bool(use_heater and Q_heater > 0),
         "Q_heater": float(Q_heater if use_heater else 0.0),
         "T_freeze": float(T_freeze),
+        "T_valve_freeze": float(T_valve_freeze),
     }
     data_json = json.dumps(payload)
 
@@ -54,10 +58,28 @@ def render_cubesat_3d(
   * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }}
   body {{ background: #0b1120; color: #e2e8f0; overflow: hidden; }}
   #wrap {{ position: relative; width: 100%; height: 540px; border: 1px solid #1e293b; border-radius: 10px; overflow: hidden; }}
+  #leader-svg {{
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 6;
+  }}
+  #labels-layer {{
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 7;
+  }}
+  .callout {{
+    position: absolute; transform: translate(-50%, -50%);
+    background: rgba(15, 23, 42, 0.88); border: 1px solid #475569; border-radius: 6px;
+    padding: 4px 8px; font-size: 11px; line-height: 1.3; white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+  }}
+  .callout .title {{ font-weight: 700; color: #f8fafc; }}
+  .callout .sub {{ font-family: monospace; font-size: 10.5px; color: #94a3b8; }}
+  .callout.alert {{ border-color: #ef4444; background: rgba(69, 10, 10, 0.88); }}
+  .callout.alert .sub {{ color: #fca5a5; font-weight: 700; }}
   #hud {{
     position: absolute; top: 12px; left: 12px; z-index: 10;
     background: rgba(15, 23, 42, 0.86); border: 1px solid #334155; border-radius: 8px;
-    padding: 10px 12px; font-size: 12px; line-height: 1.55; font-family: monospace; min-width: 215px;
+    padding: 10px 12px; font-size: 12px; line-height: 1.55; font-family: monospace; min-width: 225px;
   }}
   #badge {{
     display: inline-block; padding: 2px 7px; border-radius: 4px; font-weight: 700; font-size: 11px; margin-top: 4px;
@@ -80,15 +102,20 @@ def render_cubesat_3d(
   }}
   button {{
     background: #2563eb; color: #fff; border: none; border-radius: 6px;
-    padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+    padding: 5px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
   }}
   button:hover {{ background: #1d4ed8; }}
+  button.secondary {{ background: #334155; }}
+  button.secondary:hover {{ background: #475569; }}
   input[type=range] {{ flex: 1; accent-color: #38bdf8; cursor: pointer; }}
   #hint {{ font-size: 11px; color: #94a3b8; white-space: nowrap; }}
 </style>
 </head>
 <body>
 <div id="wrap">
+  <svg id="leader-svg"></svg>
+  <div id="labels-layer"></div>
+
   <div id="hud">
     <div style="font-weight:700; color:#38bdf8; margin-bottom:2px;">3D THERMAL TELEMETRY</div>
     <div id="h_time">t        = 0.0 s</div>
@@ -98,13 +125,16 @@ def render_cubesat_3d(
     <div id="h_f">Thrust   = 0.00 N</div>
     <div id="badge" class="ok">NOMINAL FLOW</div>
   </div>
+
   <div id="colorbar">
     <div>420 K</div>
     <div class="grad"></div>
     <div>180 K</div>
   </div>
+
   <div id="controls">
     <button id="playBtn">⏸ Pause</button>
+    <button id="labelBtn" class="secondary">🏷️ Labels: ON</button>
     <input id="scrubber" type="range" min="0" max="1" value="0" step="1" />
     <span id="hint">Drag to rotate · Scroll to zoom</span>
   </div>
@@ -114,8 +144,9 @@ def render_cubesat_3d(
 <script>
 const DATA = {data_json};
 const wrap = document.getElementById("wrap");
+const svg = document.getElementById("leader-svg");
+const labelsLayer = document.getElementById("labels-layer");
 
-// --- Thermal Colormap: 180 K (cryo blue) -> 235 K (cyan) -> 290 K (green) -> 355 K (amber) -> 420 K (red) ---
 function tempToColor(T) {{
   const stops = [
     [180, 0x25, 0x63, 0xeb],
@@ -129,10 +160,11 @@ function tempToColor(T) {{
     const a = stops[i], b = stops[i + 1];
     if (Tc >= a[0] && Tc <= b[0]) {{
       const u = (Tc - a[0]) / (b[0] - a[0]);
-      const r = (a[1] + (b[1] - a[1]) * u) / 255;
-      const g = (a[2] + (b[2] - a[2]) * u) / 255;
-      const bl = (a[3] + (b[3] - a[3]) * u) / 255;
-      return new THREE.Color(r, g, bl);
+      return new THREE.Color(
+        (a[1] + (b[1] - a[1]) * u) / 255,
+        (a[2] + (b[2] - a[2]) * u) / 255,
+        (a[3] + (b[3] - a[3]) * u) / 255
+      );
     }}
   }}
   return new THREE.Color(0x22c55e);
@@ -146,9 +178,8 @@ const camera = new THREE.PerspectiveCamera(42, wrap.clientWidth / wrap.clientHei
 const renderer = new THREE.WebGLRenderer({{ antialias: true }});
 renderer.setSize(wrap.clientWidth, wrap.clientHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-wrap.appendChild(renderer.domElement);
+wrap.insertBefore(renderer.domElement, svg);
 
-// Lights
 scene.add(new THREE.AmbientLight(0xffffff, 0.55));
 const keyLight = new THREE.DirectionalLight(0xffffff, 0.9);
 keyLight.position.set(6, 7, 8);
@@ -160,18 +191,15 @@ scene.add(rimLight);
 const sat = new THREE.Group();
 scene.add(sat);
 
-// 1. 3U CubeSat Cutaway Chassis (semi-transparent shell + metal frame edges)
+// 1. 3U CubeSat Cutaway Chassis
 const chassisGeo = new THREE.BoxGeometry(4.2, 1.55, 1.55);
-const chassisEdges = new THREE.EdgesGeometry(chassisGeo);
-const chassisWire = new THREE.LineSegments(chassisEdges, new THREE.LineBasicMaterial({{ color: 0x94a3b8 }}));
-sat.add(chassisWire);
-const chassisGlass = new THREE.Mesh(
+sat.add(new THREE.LineSegments(new THREE.EdgesGeometry(chassisGeo), new THREE.LineBasicMaterial({{ color: 0x94a3b8 }})));
+sat.add(new THREE.Mesh(
   chassisGeo,
   new THREE.MeshPhongMaterial({{ color: 0x334155, transparent: true, opacity: 0.14, depthWrite: false }})
-);
-sat.add(chassisGlass);
+));
 
-// Solar Arrays (top & bottom wings)
+// Solar Arrays
 const panelMat = new THREE.MeshPhongMaterial({{ color: 0x1e3a8a, specular: 0x60a5fa, shininess: 60 }});
 const panelGeo = new THREE.BoxGeometry(3.6, 0.05, 1.45);
 const pTop = new THREE.Mesh(panelGeo, panelMat);
@@ -181,7 +209,7 @@ const pBot = new THREE.Mesh(panelGeo, panelMat);
 pBot.position.set(-0.2, -0.84, 0);
 sat.add(pBot);
 
-// 2. Propellant Tank (Cylinder + Hemispherical End Caps)
+// 2. Propellant Tank
 const tankMat = new THREE.MeshStandardMaterial({{ color: 0x22c55e, metalness: 0.35, roughness: 0.35 }});
 const tankGroup = new THREE.Group();
 const tankCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.5, 32), tankMat);
@@ -197,7 +225,7 @@ tankGroup.add(capR);
 tankGroup.position.x = -0.65;
 sat.add(tankGroup);
 
-// 3. Feed Line & Optional Pressure Regulator
+// 3. Feed Line + Regulator / Solenoid Valve + Valve Frost Casing
 const pipeMat = new THREE.MeshStandardMaterial({{ color: 0x94a3b8, metalness: 0.6, roughness: 0.3 }});
 const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.15, 16), pipeMat);
 pipe.rotation.z = Math.PI / 2;
@@ -205,11 +233,20 @@ pipe.position.x = 1.05;
 sat.add(pipe);
 
 const regMat = new THREE.MeshStandardMaterial({{
-  color: DATA.use_regulator ? 0x38bdf8 : 0x475569, metalness: 0.4, roughness: 0.4
+  color: DATA.use_regulator ? 0x38bdf8 : 0x64748b, metalness: 0.45, roughness: 0.35
 }});
 const regBlock = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.42), regMat);
 regBlock.position.x = 0.92;
 sat.add(regBlock);
+
+// Valve Frost / Ice Casing (grows when T_tank < T_valve_freeze)
+const valveIceMat = new THREE.MeshStandardMaterial({{
+  color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.4,
+  transparent: true, opacity: 0.0, roughness: 0.15
+}});
+const valveIceMesh = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.52, 0.52), valveIceMat);
+valveIceMesh.position.x = 0.92;
+sat.add(valveIceMesh);
 
 // 4. Resistojet Heater Coil
 const heaterMat = new THREE.MeshStandardMaterial({{
@@ -224,24 +261,23 @@ for (let i = 0; i < 4; i++) {{
 }}
 sat.add(heaterGroup);
 
-// 5. Converging-Diverging Bell Nozzle (LatheGeometry)
+// 5. Converging-Diverging Bell Nozzle
 const nozzlePts = [
   new THREE.Vector2(0.24, 0.0),
   new THREE.Vector2(0.18, 0.16),
-  new THREE.Vector2(0.09, 0.32),  // throat
+  new THREE.Vector2(0.09, 0.32),
   new THREE.Vector2(0.20, 0.58),
-  new THREE.Vector2(0.36, 0.92),  // exit
+  new THREE.Vector2(0.36, 0.92),
 ];
-const nozzleGeo = new THREE.LatheGeometry(nozzlePts, 32);
 const nozzleMat = new THREE.MeshStandardMaterial({{
   color: 0x38bdf8, metalness: 0.55, roughness: 0.25, side: THREE.DoubleSide
 }});
-const nozzle = new THREE.Mesh(nozzleGeo, nozzleMat);
+const nozzle = new THREE.Mesh(new THREE.LatheGeometry(nozzlePts, 32), nozzleMat);
 nozzle.rotation.z = -Math.PI / 2;
 nozzle.position.x = 1.72;
 sat.add(nozzle);
 
-// 6. Dynamic Frost / Ice Buildup Collar at Nozzle Throat
+// 6. Nozzle Throat Frost / Ice Collar
 const iceMat = new THREE.MeshStandardMaterial({{
   color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.35,
   transparent: true, opacity: 0.0, roughness: 0.15
@@ -262,8 +298,77 @@ plume.rotation.z = Math.PI / 2;
 plume.position.x = 2.64;
 sat.add(plume);
 
-// --- Lightweight Orbit Camera (drag + wheel, zero external dependency) ---
-let yaw = 0.55, pitch = 0.32, dist = 7.2;
+// --- 3D Callout Labels with Leader Lines ---
+const CALLOUTS = [
+  {{ id: "tank",   title: "Propellant Tank",   anchor: new THREE.Vector3(-0.65,  0.56, 0.0), dx: -75, dy: -68 }},
+  {{ id: "valve",  title: "Regulator / Valve", anchor: new THREE.Vector3( 0.92,  0.24, 0.0), dx: -5,  dy: -82 }},
+  {{ id: "heater", title: "Resistojet Heater", anchor: new THREE.Vector3( 1.48, -0.24, 0.0), dx:  15, dy:  78 }},
+  {{ id: "nozzle", title: "Bell Nozzle",       anchor: new THREE.Vector3( 2.04,  0.22, 0.0), dx:  62, dy: -65 }},
+  {{ id: "solar",  title: "Solar Array",       anchor: new THREE.Vector3(-1.30, -0.84, 0.5), dx: -75, dy:  52 }},
+];
+
+let showLabels = true;
+const svgNS = "http://www.w3.org/2000/svg";
+
+CALLOUTS.forEach(c => {{
+  const box = document.createElement("div");
+  box.className = "callout";
+  box.innerHTML = `<div class="title">${{c.title}}</div><div class="sub" id="sub_${{c.id}}">—</div>`;
+  labelsLayer.appendChild(box);
+  c.box = box;
+
+  const line = document.createElementNS(svgNS, "line");
+  line.setAttribute("stroke", "#64748b");
+  line.setAttribute("stroke-width", "1.4");
+  line.setAttribute("stroke-dasharray", "3,2");
+  svg.appendChild(line);
+  c.line = line;
+
+  const dot = document.createElementNS(svgNS, "circle");
+  dot.setAttribute("r", "3.2");
+  dot.setAttribute("fill", "#38bdf8");
+  dot.setAttribute("stroke", "#0f172a");
+  dot.setAttribute("stroke-width", "1");
+  svg.appendChild(dot);
+  c.dot = dot;
+}});
+
+function updateCallouts() {{
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  svg.style.display = showLabels ? "block" : "none";
+  labelsLayer.style.display = showLabels ? "block" : "none";
+  if (!showLabels) return;
+
+  CALLOUTS.forEach(c => {{
+    const p = c.anchor.clone().project(camera);
+    if (p.z > 1) {{
+      c.box.style.display = "none";
+      c.line.style.display = "none";
+      c.dot.style.display = "none";
+      return;
+    }}
+    c.box.style.display = "block";
+    c.line.style.display = "block";
+    c.dot.style.display = "block";
+
+    const ax = (p.x * 0.5 + 0.5) * w;
+    const ay = (-p.y * 0.5 + 0.5) * h;
+    const bx = Math.max(70, Math.min(w - 75, ax + c.dx));
+    const by = Math.max(26, Math.min(h - 68, ay + c.dy));
+
+    c.box.style.left = bx + "px";
+    c.box.style.top = by + "px";
+    c.line.setAttribute("x1", ax);
+    c.line.setAttribute("y1", ay);
+    c.line.setAttribute("x2", bx);
+    c.line.setAttribute("y2", by);
+    c.dot.setAttribute("cx", ax);
+    c.dot.setAttribute("cy", ay);
+  }});
+}}
+
+// --- Lightweight Orbit Camera ---
+let yaw = 0.52, pitch = 0.30, dist = 7.4;
 let dragging = false, px = 0, py = 0;
 
 function updateCamera() {{
@@ -294,12 +399,17 @@ renderer.domElement.addEventListener("wheel", e => {{
 // --- Playback & Thermal State Binding ---
 const scrubber = document.getElementById("scrubber");
 const playBtn = document.getElementById("playBtn");
+const labelBtn = document.getElementById("labelBtn");
 scrubber.max = DATA.t.length - 1;
 let frame = 0, playing = true, lastTick = 0;
 
 playBtn.onclick = () => {{
   playing = !playing;
   playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
+}};
+labelBtn.onclick = () => {{
+  showLabels = !showLabels;
+  labelBtn.textContent = showLabels ? "🏷️ Labels: ON" : "🏷️ Labels: OFF";
 }};
 scrubber.oninput = () => {{
   frame = parseInt(scrubber.value, 10);
@@ -311,12 +421,26 @@ function applyFrame(i) {{
   const Tth = DATA.T_throat[i];
   const Fk = DATA.F[i];
   const iceVal = DATA.ice[i];
+  const vIce = DATA.valve_ice[i];
   const openPct = Math.max(0, (1.0 - iceVal) * 100.0);
+  const valveFrozen = Tt < DATA.T_valve_freeze;
+  const nozzleFrozen = Tth < DATA.T_freeze || iceVal > 0.05;
 
   // Tank & Pipe color
   const cTank = tempToColor(Tt);
   tankMat.color.copy(cTank);
   pipeMat.color.copy(cTank);
+
+  // Valve / Regulator color & frost casing
+  if (valveFrozen) {{
+    regMat.color.setHex(0x38bdf8);
+    valveIceMat.opacity = Math.min(0.88, 0.25 + vIce * 0.70);
+    const vs = 0.98 + vIce * 0.22;
+    valveIceMesh.scale.set(vs, vs, vs);
+  }} else {{
+    regMat.color.setHex(DATA.use_regulator ? 0x38bdf8 : 0x64748b);
+    valveIceMat.opacity = 0.0;
+  }}
 
   // Heater glow
   if (DATA.use_heater && Fk > 0.02) {{
@@ -330,7 +454,7 @@ function applyFrame(i) {{
     heaterMat.emissiveIntensity = 0.0;
   }}
 
-  // Nozzle color + frost/ice buildup
+  // Nozzle color + frost collar
   nozzleMat.color.copy(tempToColor(Tth));
   if (iceVal > 0.01) {{
     iceMat.opacity = Math.min(0.92, 0.2 + iceVal * 0.85);
@@ -340,7 +464,7 @@ function applyFrame(i) {{
     iceMat.opacity = 0.0;
   }}
 
-  // Exhaust plume scaling
+  // Exhaust plume
   if (Fk > 0.02) {{
     const frac = Math.min(1.0, Fk / DATA.F_max);
     plume.visible = true;
@@ -351,6 +475,18 @@ function applyFrame(i) {{
     plume.visible = false;
   }}
 
+  // Update Callout Text & Alert Highlights
+  document.getElementById("sub_tank").textContent = `${{Tt.toFixed(1)}} K · ${{DATA.P_MPa[i].toFixed(1)}} MPa`;
+  document.getElementById("sub_valve").textContent = valveFrozen
+    ? `❄ FROZEN (${{Tt.toFixed(0)}} K)`
+    : (DATA.use_regulator ? "Regulated" : "Unregulated");
+  document.getElementById("sub_heater").textContent = DATA.use_heater ? `${{DATA.Q_heater.toFixed(0)}} W ON` : "OFF";
+  document.getElementById("sub_nozzle").textContent = `T*=${{Tth.toFixed(0)}} K · ${{openPct.toFixed(0)}}% open`;
+  document.getElementById("sub_solar").textContent = "Power Bus";
+
+  CALLOUTS[1].box.className = valveFrozen ? "callout alert" : "callout";
+  CALLOUTS[3].box.className = nozzleFrozen ? "callout alert" : "callout";
+
   // Update HUD
   document.getElementById("h_time").textContent = `t        = ${{DATA.t[i].toFixed(1)}} s`;
   document.getElementById("h_ttank").textContent = `T_tank   = ${{Tt.toFixed(1)}} K`;
@@ -359,9 +495,15 @@ function applyFrame(i) {{
   document.getElementById("h_f").textContent = `Thrust   = ${{Fk.toFixed(2)}} N`;
 
   const badge = document.getElementById("badge");
-  if (Tth < DATA.T_freeze || iceVal > 0.05) {{
+  if (valveFrozen && nozzleFrozen) {{
     badge.className = "freeze";
-    badge.textContent = iceVal > 0.25 ? "❄ NOZZLE PLUGGING" : "❄ FREEZE RISK";
+    badge.textContent = "❄ VALVE + NOZZLE FREEZE";
+  }} else if (valveFrozen) {{
+    badge.className = "freeze";
+    badge.textContent = "❄ VALVE FREEZE (< 230 K)";
+  }} else if (nozzleFrozen) {{
+    badge.className = "freeze";
+    badge.textContent = iceVal > 0.25 ? "❄ NOZZLE PLUGGING" : "❄ NOZZLE FREEZE RISK";
   }} else {{
     badge.className = "ok";
     badge.textContent = "NOMINAL FLOW";
@@ -379,6 +521,7 @@ function animate(ts) {{
     lastTick = ts;
   }}
   renderer.render(scene, camera);
+  updateCallouts();
 }}
 requestAnimationFrame(animate);
 
