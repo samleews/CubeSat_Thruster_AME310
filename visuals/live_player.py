@@ -55,7 +55,7 @@ def render_live_freeplay_player(
   body {{ background: #0b1120; color: #e2e8f0; }}
   #container {{ width: 100%; padding: 8px; }}
   #stage {{
-    position: relative; width: 100%; height: 290px; background: #0f172a;
+    position: relative; width: 100%; height: 280px; background: #0f172a;
     border: 1px solid #1e293b; border-radius: 10px; overflow: hidden;
   }}
   #schematic {{ width: 100%; height: 100%; display: block; }}
@@ -65,14 +65,16 @@ def render_live_freeplay_player(
   }}
   button {{
     background: #2563eb; color: #fff; border: none; border-radius: 6px;
-    padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+    padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
   }}
   button:hover {{ background: #1d4ed8; }}
+  select {{
+    background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px;
+    padding: 4px 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }}
   input[type=range] {{ flex: 1; accent-color: #38bdf8; cursor: pointer; }}
   #tlabel {{ font-family: monospace; font-size: 12px; color: #94a3b8; min-width: 90px; text-align: right; }}
-  #plots {{
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
-  }}
+  #plots {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }}
   .plot-card {{
     background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 8px;
   }}
@@ -81,6 +83,7 @@ def render_live_freeplay_player(
   }}
   .plot-title {{ font-size: 11.5px; font-weight: 700; color: #cbd5e1; }}
   .plot-val {{ font-family: monospace; font-size: 11.5px; font-weight: 700; color: #38bdf8; }}
+  .math {{ font-family: "Times New Roman", Cambria, Georgia, serif; font-size: 13px; font-weight: 600; }}
   .plot-canvas {{ width: 100%; height: 155px; display: block; }}
 </style>
 </head>
@@ -91,34 +94,40 @@ def render_live_freeplay_player(
   </div>
 
   <div id="controls">
-    <button id="playBtn">⏸ Pause</button>
+    <button id="playBtn">▶ Play</button>
+    <select id="speedSel" title="Playback Speed">
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+    </select>
     <input id="scrubber" type="range" min="0" max="1" value="0" step="1" />
     <span id="tlabel">t = 0.0 s</span>
   </div>
 
   <div id="plots">
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Tank Pressure P [MPa]</span><span class="plot-val" id="v_P">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Tank Pressure <span class="math"><i>P</i></span> [MPa]</span><span class="plot-val" id="v_P">—</span></div>
       <canvas class="plot-canvas" id="c_P"></canvas>
     </div>
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Tank Temp T [K]</span><span class="plot-val" id="v_T">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Tank Temp <span class="math"><i>T</i></span> [K]</span><span class="plot-val" id="v_T">—</span></div>
       <canvas class="plot-canvas" id="c_T"></canvas>
     </div>
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Thrust F [N]</span><span class="plot-val" id="v_F">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Thrust <span class="math"><i>F</i></span> [N]</span><span class="plot-val" id="v_F">—</span></div>
       <canvas class="plot-canvas" id="c_F"></canvas>
     </div>
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Cumulative Δv [m/s]</span><span class="plot-val" id="v_dv">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Cumulative <span class="math">&Delta;<i>v</i></span> [m/s]</span><span class="plot-val" id="v_dv">—</span></div>
       <canvas class="plot-canvas" id="c_dv"></canvas>
     </div>
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Effective Nozzle η_N(t) [%]</span><span class="plot-val" id="v_eta" style="color:#c084fc;">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Effective Nozzle <span class="math"><i>&eta;</i><sub><i>N</i></sub>(<i>t</i>)</span> [%]</span><span class="plot-val" id="v_eta" style="color:#c084fc;">—</span></div>
       <canvas class="plot-canvas" id="c_eta"></canvas>
     </div>
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Throat T* [K] & Open Area [%]</span><span class="plot-val" id="v_thr" style="color:#4ade80;">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Throat <span class="math"><i>T</i><sup>*</sup></span> [K] &amp; Open Area [%]</span><span class="plot-val" id="v_thr" style="color:#4ade80;">—</span></div>
       <canvas class="plot-canvas" id="c_thr"></canvas>
     </div>
   </div>
@@ -165,12 +174,10 @@ function drawSchematic(idx) {{
   const valveFrozen = T < D.T_valve_freeze;
   const nozFrozen = Tth < D.T_freeze || openP < 95.0;
 
-  // Header status
   sctx.fillStyle = "#94a3b8";
   sctx.font = "600 12px monospace";
   sctx.fillText(`PROPELLANT: ${{D.gas_name}}   |   P = ${{P.toFixed(2)}} MPa   |   T_tank = ${{T.toFixed(1)}} K   |   T* = ${{Tth.toFixed(1)}} K`, 16, 24);
 
-  // Status pill
   const statusText = (valveFrozen && nozFrozen) ? "❄ VALVE + NOZZLE FREEZE"
     : valveFrozen ? "❄ VALVE FREEZE (< 230 K)"
     : nozFrozen ? "❄ NOZZLE PLUGGING"
@@ -180,7 +187,7 @@ function drawSchematic(idx) {{
   sctx.fillText(statusText, W - 210, 24);
 
   // 1. Propellant Tank
-  const tx = W * 0.10, tw = W * 0.24, th = 120;
+  const tx = W * 0.10, tw = W * 0.24, th = 116;
   const tankCol = tempColorCSS(T);
   sctx.fillStyle = tankCol;
   sctx.globalAlpha = 0.25;
@@ -260,7 +267,6 @@ function drawSchematic(idx) {{
   sctx.lineWidth = 2.5;
   sctx.stroke();
 
-  // Frost collar at throat
   if (openP < 99.0) {{
     const iceFrac = (100 - openP) / 100;
     sctx.fillStyle = "rgba(224, 242, 254, 0.85)";
@@ -294,8 +300,7 @@ function drawSchematic(idx) {{
   sctx.textAlign = "left";
 }}
 
-// --- Live Mini-Plot Engine ---
-function drawLinePlot(canvasId, seriesList, idx, opts = {{}}) {{
+function drawLinePlot(canvasId, seriesList, idx) {{
   const c = document.getElementById(canvasId);
   const ctx = c.getContext("2d");
   const dpr = window.devicePixelRatio || 1;
@@ -311,7 +316,6 @@ function drawLinePlot(canvasId, seriesList, idx, opts = {{}}) {{
   const n = D.t.length;
   const tMax = Math.max(D.t[n - 1], 1e-3);
 
-  // Grid
   ctx.strokeStyle = "#1e293b";
   ctx.lineWidth = 1;
   for (let g = 0; g <= 3; g++) {{
@@ -331,7 +335,6 @@ function drawLinePlot(canvasId, seriesList, idx, opts = {{}}) {{
     const toX = k => padL + (D.t[k] / tMax) * pw;
     const toY = v => padT + ph - ((v - ymin) / (ymax - ymin)) * ph;
 
-    // Y labels for primary series
     if (si === 0) {{
       ctx.fillStyle = "#64748b";
       ctx.font = "10px monospace";
@@ -345,7 +348,6 @@ function drawLinePlot(canvasId, seriesList, idx, opts = {{}}) {{
       ctx.fillText(`${{tMax.toFixed(0)}}s`, W - padR, H - 4);
     }}
 
-    // Threshold line
     if (s.thresh !== undefined && s.thresh >= ymin && s.thresh <= ymax) {{
       const ty = toY(s.thresh);
       ctx.save();
@@ -356,7 +358,6 @@ function drawLinePlot(canvasId, seriesList, idx, opts = {{}}) {{
       ctx.restore();
     }}
 
-    // Ghost full-run curve
     ctx.save();
     ctx.strokeStyle = s.color;
     ctx.globalAlpha = 0.22;
@@ -370,7 +371,6 @@ function drawLinePlot(canvasId, seriesList, idx, opts = {{}}) {{
     ctx.stroke();
     ctx.restore();
 
-    // Live drawn curve up to idx
     ctx.save();
     ctx.strokeStyle = s.color;
     ctx.lineWidth = 2.2;
@@ -383,7 +383,6 @@ function drawLinePlot(canvasId, seriesList, idx, opts = {{}}) {{
     ctx.stroke();
     ctx.restore();
 
-    // Current point marker
     const cx = toX(idx), cy = toY(vals[idx]);
     ctx.fillStyle = s.color;
     ctx.beginPath(); ctx.arc(cx, cy, 3.6, 0, Math.PI * 2); ctx.fill();
@@ -416,10 +415,17 @@ function renderAll(idx) {{
 
 const scrubber = document.getElementById("scrubber");
 const playBtn = document.getElementById("playBtn");
+const speedSel = document.getElementById("speedSel");
 scrubber.max = D.t.length - 1;
-let frame = 0, playing = true, lastTick = 0;
+let frame = 0, playing = false, speed = 1.0, lastTick = 0;
 
+speedSel.onchange = () => {{ speed = parseFloat(speedSel.value); }};
 playBtn.onclick = () => {{
+  if (!playing && frame >= D.t.length - 1) {{
+    frame = 0;
+    scrubber.value = 0;
+    renderAll(0);
+  }}
   playing = !playing;
   playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
 }};
@@ -431,10 +437,15 @@ scrubber.oninput = () => {{
 renderAll(0);
 function loop(ts) {{
   requestAnimationFrame(loop);
-  if (playing && ts - lastTick > 55) {{
-    frame = (frame + 1) % D.t.length;
-    scrubber.value = frame;
-    renderAll(frame);
+  if (playing && ts - lastTick > 55 / speed) {{
+    if (frame < D.t.length - 1) {{
+      frame += 1;
+      scrubber.value = frame;
+      renderAll(frame);
+    }} else {{
+      playing = false;
+      playBtn.textContent = "▶ Play";
+    }}
     lastTick = ts;
   }}
 }}

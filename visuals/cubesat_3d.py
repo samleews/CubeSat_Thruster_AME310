@@ -66,7 +66,7 @@ def render_cubesat_3d(
   body {{ background: #0b1120; color: #e2e8f0; }}
   #outer {{ width: 100%; padding: 6px; }}
   #wrap {{
-    position: relative; width: 100%; height: 470px;
+    position: relative; width: 100%; height: 455px;
     border: 1px solid #1e293b; border-radius: 10px; overflow: hidden;
   }}
   #leader-svg {{ position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }}
@@ -109,6 +109,10 @@ def render_cubesat_3d(
   button:hover {{ background: #1d4ed8; }}
   button.secondary {{ background: #334155; }}
   button.secondary:hover {{ background: #475569; }}
+  select {{
+    background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px;
+    padding: 4px 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }}
   input[type=range] {{ flex: 1; accent-color: #38bdf8; cursor: pointer; }}
   #hint {{ font-size: 11px; color: #94a3b8; white-space: nowrap; }}
   #plots {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }}
@@ -116,6 +120,7 @@ def render_cubesat_3d(
   .plot-hdr {{ display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }}
   .plot-title {{ font-size: 11.5px; font-weight: 700; color: #cbd5e1; }}
   .plot-val {{ font-family: monospace; font-size: 11.5px; font-weight: 700; color: #38bdf8; }}
+  .math {{ font-family: "Times New Roman", Cambria, Georgia, serif; font-size: 13px; font-weight: 600; }}
   .plot-canvas {{ width: 100%; height: 150px; display: block; }}
 </style>
 </head>
@@ -141,7 +146,13 @@ def render_cubesat_3d(
   </div>
 
   <div id="controls">
-    <button id="playBtn">⏸ Pause</button>
+    <button id="playBtn">▶ Play</button>
+    <select id="speedSel" title="Playback Speed">
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+    </select>
     <button id="labelBtn" class="secondary">🏷️ Labels: ON</button>
     <input id="scrubber" type="range" min="0" max="1" value="0" step="1" />
     <span id="hint">Drag 3D to rotate · Scroll to zoom</span>
@@ -149,27 +160,27 @@ def render_cubesat_3d(
 
   <div id="plots">
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Tank Pressure P [MPa]</span><span class="plot-val" id="v_P">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Tank Pressure <span class="math"><i>P</i></span> [MPa]</span><span class="plot-val" id="v_P">—</span></div>
       <canvas class="plot-canvas" id="c_P"></canvas>
     </div>
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Tank Temp T [K]</span><span class="plot-val" id="v_T">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Tank Temp <span class="math"><i>T</i></span> [K]</span><span class="plot-val" id="v_T">—</span></div>
       <canvas class="plot-canvas" id="c_T"></canvas>
     </div>
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Thrust F [N]</span><span class="plot-val" id="v_F">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Thrust <span class="math"><i>F</i></span> [N]</span><span class="plot-val" id="v_F">—</span></div>
       <canvas class="plot-canvas" id="c_F"></canvas>
     </div>
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Cumulative Δv [m/s]</span><span class="plot-val" id="v_dv">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Cumulative <span class="math">&Delta;<i>v</i></span> [m/s]</span><span class="plot-val" id="v_dv">—</span></div>
       <canvas class="plot-canvas" id="c_dv"></canvas>
     </div>
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Effective Nozzle η_N(t) [%]</span><span class="plot-val" id="v_eta" style="color:#c084fc;">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Effective Nozzle <span class="math"><i>&eta;</i><sub><i>N</i></sub>(<i>t</i>)</span> [%]</span><span class="plot-val" id="v_eta" style="color:#c084fc;">—</span></div>
       <canvas class="plot-canvas" id="c_eta"></canvas>
     </div>
     <div class="plot-card">
-      <div class="plot-hdr"><span class="plot-title">Throat T* [K] & Open Area [%]</span><span class="plot-val" id="v_thr" style="color:#4ade80;">—</span></div>
+      <div class="plot-hdr"><span class="plot-title">Throat <span class="math"><i>T</i><sup>*</sup></span> [K] &amp; Open Area [%]</span><span class="plot-val" id="v_thr" style="color:#4ade80;">—</span></div>
       <canvas class="plot-canvas" id="c_thr"></canvas>
     </div>
   </div>
@@ -426,11 +437,21 @@ function drawLinePlot(canvasId, seriesList, idx) {{
 // --- Playback & State Binding ---
 const scrubber = document.getElementById("scrubber");
 const playBtn = document.getElementById("playBtn");
+const speedSel = document.getElementById("speedSel");
 const labelBtn = document.getElementById("labelBtn");
 scrubber.max = DATA.t.length - 1;
-let frame = 0, playing = true, lastTick = 0;
+let frame = 0, playing = false, speed = 1.0, lastTick = 0;
 
-playBtn.onclick = () => {{ playing = !playing; playBtn.textContent = playing ? "⏸ Pause" : "▶ Play"; }};
+speedSel.onchange = () => {{ speed = parseFloat(speedSel.value); }};
+playBtn.onclick = () => {{
+  if (!playing && frame >= DATA.t.length - 1) {{
+    frame = 0;
+    scrubber.value = 0;
+    applyFrame(0);
+  }}
+  playing = !playing;
+  playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
+}};
 labelBtn.onclick = () => {{ showLabels = !showLabels; labelBtn.textContent = showLabels ? "🏷️ Labels: ON" : "🏷️ Labels: OFF"; }};
 scrubber.oninput = () => {{ frame = parseInt(scrubber.value, 10); applyFrame(frame); }};
 
@@ -473,7 +494,6 @@ function applyFrame(i) {{
     plumeMat.opacity = 0.25 + 0.45 * frac;
   }} else {{ plume.visible = false; }}
 
-  // Callouts & HUD
   document.getElementById("sub_tank").textContent = `${{Tt.toFixed(1)}} K · ${{DATA.P_MPa[i].toFixed(1)}} MPa`;
   document.getElementById("sub_valve").textContent = valveFrozen ? `❄ FROZEN (${{Tt.toFixed(0)}} K)` : (DATA.use_regulator ? "Regulated" : "Unregulated");
   document.getElementById("sub_heater").textContent = DATA.use_heater ? `${{DATA.Q_heater.toFixed(0)}} W ON` : "OFF";
@@ -494,7 +514,6 @@ function applyFrame(i) {{
   else if (nozzleFrozen) {{ badge.className = "freeze"; badge.textContent = iceVal > 0.25 ? "❄ NOZZLE PLUGGING" : "❄ NOZZLE FREEZE RISK"; }}
   else {{ badge.className = "ok"; badge.textContent = "NOMINAL FLOW"; }}
 
-  // Update 6 Live Plots
   document.getElementById("v_P").textContent = `${{DATA.P_MPa[i].toFixed(2)}} MPa`;
   document.getElementById("v_T").textContent = `${{Tt.toFixed(1)}} K`;
   document.getElementById("v_F").textContent = `${{Fk.toFixed(2)}} N`;
@@ -519,10 +538,15 @@ function applyFrame(i) {{
 applyFrame(0);
 function animate(ts) {{
   requestAnimationFrame(animate);
-  if (playing && ts - lastTick > 55) {{
-    frame = (frame + 1) % DATA.t.length;
-    scrubber.value = frame;
-    applyFrame(frame);
+  if (playing && ts - lastTick > 55 / speed) {{
+    if (frame < DATA.t.length - 1) {{
+      frame += 1;
+      scrubber.value = frame;
+      applyFrame(frame);
+    }} else {{
+      playing = false;
+      playBtn.textContent = "▶ Play";
+    }}
     lastTick = ts;
   }}
   renderer.render(scene, camera);
