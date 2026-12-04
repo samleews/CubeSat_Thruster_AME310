@@ -189,7 +189,7 @@ else:
         f"🔒 **Mission Bus & Environment Locked**\n\n"
         f"Tank ({m_cfg['V_tank_L']:.1f} L, {m_cfg['P_init_MPa']:.0f} MPa, {m_cfg['T_init_K']:.0f} K), "
         f"Dry Mass ({m_cfg['m_dry']:.0f} kg), Wall Heat ({m_cfg['Q_tank_wall']:.1f} W), and "
-        f"Nozzle Efficiency ($\\eta_N = {m_cfg['eta_nozzle']:.2f}$) are fixed."
+        f"Base Nozzle Efficiency ($\\eta_{{N,0}} = {m_cfg['eta_nozzle']:.2f}$) are fixed."
     )
 
 # --- Sidebar: Core Controls (Always Visible) ---
@@ -254,7 +254,7 @@ with st.sidebar.expander("🚀 Nozzle Geometry", expanded=False):
     d_throat_mm = st.slider(r"Nozzle Throat Diameter $d^*$ [mm]", 0.6, 3.0, key="d_throat_mm", step=0.1)
     area_ratio = st.slider(r"Expansion Ratio ($A_e/A^*$)", 5.0, 100.0, key="area_ratio", step=5.0)
     eta_nozzle = st.slider(
-        r"Nozzle Efficiency $\eta_N$", 0.70, 1.00,
+        r"Base Nozzle Efficiency $\eta_{N,0}$", 0.70, 1.00,
         value=m_cfg["eta_nozzle"] if in_mission else st.session_state.eta_nozzle,
         step=0.01, disabled=in_mission,
     )
