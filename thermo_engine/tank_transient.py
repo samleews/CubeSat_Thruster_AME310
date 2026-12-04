@@ -145,6 +145,7 @@ def _integrate_burn_segment(
         return {
             "t": t_arr, "P": P_arr, "T": T_arr, "m": m_arr,
             "F": z, "isp": z, "dv": z, "mdot": z, "m_dot": z,
+            "Q_in": z, "E_out": z,
             "Q_wall_total": 0.0, "Q_heater_total": 0.0, "Q_in_total": 0.0, "E_out_total": 0.0,
         }
 
@@ -166,7 +167,9 @@ def _integrate_burn_segment(
     m_arr = np.maximum(Y[0], M_MIN_KG)
     T_arr = np.maximum(Y[1], 50.0)
     dv_arr = np.maximum(Y[2], 0.0)
-    E_out_total = float(Y[3, -1])
+    E_out_arr = np.maximum(Y[3], 0.0)
+    E_out_total = float(E_out_arr[-1])
+    Q_in_arr = Q_tank_wall * t_eval
     P_arr = (m_arr * R * T_arr) / V_tank
 
     F_arr = np.zeros_like(t_eval)
@@ -192,6 +195,8 @@ def _integrate_burn_segment(
         "dv": dv_arr,
         "mdot": mdot_arr,
         "m_dot": mdot_arr,
+        "Q_in": Q_in_arr,
+        "E_out": E_out_arr,
         "Q_wall_total": Q_wall_total,
         "Q_heater_total": Q_heater_total,
         "Q_in_total": Q_wall_total,
@@ -221,7 +226,8 @@ def _integrate_coast_segment(
     P_arr = (m_arr * R * T_arr) / V_tank
     z = np.zeros_like(t_eval)
 
-    Q_wall_total = float(m_safe * cv * (T_arr[-1] - T_start))
+    Q_in_arr = m_safe * cv * (T_arr - T_start)
+    Q_wall_total = float(Q_in_arr[-1])
     return {
         "t": t_eval,
         "P": P_arr,
@@ -232,6 +238,8 @@ def _integrate_coast_segment(
         "dv": z,
         "mdot": z,
         "m_dot": z,
+        "Q_in": Q_in_arr,
+        "E_out": z,
         "Q_wall_total": Q_wall_total,
         "Q_heater_total": 0.0,
         "Q_in_total": Q_wall_total,
@@ -244,8 +252,11 @@ def _concat_segments(segments: list[dict]) -> dict:
     out = {}
     t_list, P_list, T_list, m_list = [], [], [], []
     F_list, isp_list, dv_list, mdot_list = [], [], [], []
+    qin_list, eout_list = [], []
     t_offset = 0.0
     dv_offset = 0.0
+    qin_offset = 0.0
+    eout_offset = 0.0
     Q_wall_tot = 0.0
     Q_htr_tot = 0.0
     Q_in_tot = 0.0
@@ -261,9 +272,13 @@ def _concat_segments(segments: list[dict]) -> dict:
         isp_list.append(seg["isp"][sl])
         dv_list.append(seg["dv"][sl] + dv_offset)
         mdot_list.append(seg["mdot"][sl])
+        qin_list.append(seg["Q_in"][sl] + qin_offset)
+        eout_list.append(seg["E_out"][sl] + eout_offset)
 
         t_offset += float(seg["t"][-1])
         dv_offset += float(seg["dv"][-1])
+        qin_offset += float(seg["Q_in"][-1])
+        eout_offset += float(seg["E_out"][-1])
         Q_wall_tot += float(seg["Q_wall_total"])
         Q_htr_tot += float(seg["Q_heater_total"])
         Q_in_tot += float(seg["Q_in_total"])
@@ -280,6 +295,8 @@ def _concat_segments(segments: list[dict]) -> dict:
         "dv": np.concatenate(dv_list),
         "mdot": mdot_all,
         "m_dot": mdot_all,
+        "Q_in": np.concatenate(qin_list),
+        "E_out": np.concatenate(eout_list),
         "m_init": float(segments[0]["m"][0]),
         "Q_wall_total": Q_wall_tot,
         "Q_heater_total": Q_htr_tot,
