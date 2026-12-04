@@ -335,6 +335,41 @@ function drawLinePlot(canvasId, seriesList, idx) {{
     ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
   }}
 
+  // Phase shading & vertical markers (Mission Mode only)
+  const iCoastStart = D.phase.indexOf("coast");
+  const iBurn2Start = D.phase.indexOf("burn2");
+  if (iCoastStart > 0) {{
+    const xB1 = padL + (D.t[iCoastStart] / tMax) * pw;
+    const xC  = (iBurn2Start > 0) ? (padL + (D.t[iBurn2Start] / tMax) * pw) : (W - padR);
+
+    ctx.fillStyle = "rgba(239, 68, 68, 0.08)";
+    ctx.fillRect(padL, padT, xB1 - padL, ph);
+    ctx.fillStyle = "rgba(56, 189, 248, 0.07)";
+    ctx.fillRect(xB1, padT, xC - xB1, ph);
+    if (iBurn2Start > 0) {{
+      ctx.fillStyle = "rgba(239, 68, 68, 0.08)";
+      ctx.fillRect(xC, padT, (W - padR) - xC, ph);
+    }}
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    [xB1, xC].forEach(xv => {{
+      if (xv > padL && xv < W - padR) {{
+        ctx.beginPath(); ctx.moveTo(xv, padT); ctx.lineTo(xv, padT + ph); ctx.stroke();
+      }}
+    }});
+    ctx.restore();
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "600 9px monospace";
+    ctx.textAlign = "center";
+    if (xB1 - padL > 16) ctx.fillText("B1", (padL + xB1) / 2, padT + 9);
+    if (xC - xB1 > 28)   ctx.fillText("COAST", (xB1 + xC) / 2, padT + 9);
+    if (iBurn2Start > 0 && (W - padR) - xC > 16) ctx.fillText("B2", (xC + W - padR) / 2, padT + 9);
+  }}
+
   seriesList.forEach((s, si) => {{
     const vals = s.data;
     let ymin = s.ymin !== undefined ? s.ymin : Math.min(...vals);
@@ -367,6 +402,12 @@ function drawLinePlot(canvasId, seriesList, idx) {{
       ctx.setLineDash([4, 3]);
       ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.moveTo(padL, ty); ctx.lineTo(W - padR, ty); ctx.stroke();
+      if (s.threshLabel) {{
+        ctx.fillStyle = "#f87171";
+        ctx.font = "600 9px monospace";
+        ctx.textAlign = "right";
+        ctx.fillText(s.threshLabel, W - padR - 2, ty - 3);
+      }}
       ctx.restore();
     }}
 
@@ -413,7 +454,7 @@ function renderAll(idx) {{
   document.getElementById("v_thr").textContent = `${{D.T_throat[idx].toFixed(0)}} K · ${{D.open_pct[idx].toFixed(0)}}%`;
 
   drawLinePlot("c_P", [{{ data: D.P, color: "#38bdf8", ymin: 0, dec: 1 }}], idx);
-  drawLinePlot("c_T", [{{ data: D.T, color: "#f59e0b", thresh: D.T_valve_freeze, dec: 0 }}], idx);
+  drawLinePlot("c_T", [{{ data: D.T, color: "#f59e0b", thresh: D.T_valve_freeze, threshLabel: `Freeze (${{D.T_valve_freeze.toFixed(0)}} K)`, dec: 0 }}], idx);
   drawLinePlot("c_F", [
     {{ data: D.F_nom, color: "#64748b", ymin: 0, dash: [3,3], dec: 1 }},
     {{ data: D.F, color: "#fb923c", ymin: 0, dec: 1 }},
@@ -421,7 +462,7 @@ function renderAll(idx) {{
   drawLinePlot("c_dv", [{{ data: D.dv, color: "#22c55e", ymin: 0, dec: 1 }}], idx);
   drawLinePlot("c_eta", [{{ data: D.eta_pct, color: "#a855f7", ymin: 45, ymax: 100, dec: 0 }}], idx);
   drawLinePlot("c_thr", [
-    {{ data: D.T_throat, color: "#38bdf8", thresh: D.T_freeze, dec: 0 }},
+    {{ data: D.T_throat, color: "#38bdf8", thresh: D.T_freeze, threshLabel: `Frost (${{D.T_freeze.toFixed(0)}} K)`, dec: 0 }},
     {{ data: D.open_pct, color: "#4ade80", ymin: 0, ymax: 105, dash: [4,2], dec: 0 }},
   ], idx);
 }}
