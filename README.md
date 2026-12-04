@@ -26,31 +26,14 @@ Available in both **Free-Play Mode** and **Mission Mode** via lazy-loaded segmen
 
 | Subsystem | Control Volume Model | Key Governing Equations |
 | :--- | :--- | :--- |
-| **Propellant Tank** | Transient, Variable-Mass Open System (`scipy.integrate.solve_ivp`) | $\frac{d(mu)}{dt} = \dot{Q}_{\text{wall}} - \dot{m} h_{\text{tank}}, \quad P = \frac{mRT}{V}$ |
+| **Propellant Tank** | Transient, Variable-Mass Open System (`scipy.integrate.solve_ivp`) | $\frac{d(mu)}{dt} = \dot{Q}_{\text{wall}} - \dot{m}h_{\text{tank}}, \quad P = \frac{mRT}{V}$ |
 | **Pressure Regulator** | Adiabatic, Isenthalpic SSSF Throttling Valve | $h_{\text{in}} = h_{\text{out}}, \quad \dot{S}_{\text{gen}} = \dot{m}R \ln(P_{\text{in}}/P_{\text{out}}) > 0$ |
-| **Resistojet Heater** | Isobaric SSSF Electrical Heat Addition | $\dot{Q}_{\text{heater}} = \dot{m} c_p (T_{0,\text{noz}} - T_{\text{tank}})$ |
-| **Supersonic Bell Nozzle** | Choked SSSF Expansion to Vacuum | $F = \dot{m} v_e + P_e A_e, \quad v_e = \sqrt{\eta_N}\, M_e \sqrt{\gamma R T_e}$ |
+| **Resistojet Heater** | Isobaric SSSF Electrical Heat Addition | $\dot{Q}_{\text{heater}} = \dot{m}c_p(T_{0,\text{noz}} - T_{\text{tank}})$ |
+| **Supersonic Bell Nozzle** | Choked SSSF Expansion to Vacuum | $F = \dot{m}v_e + P_e A_e, \quad v_e = \sqrt{\eta_N} M_e \sqrt{\gamma R T_e}$ |
 | **Throat Freezing & Thawing** | Transient Frost Plugging ($\alpha = A^*/A^*_0$) & Coast Soakback | $\frac{d\alpha}{dt} = -k_{\text{ice}}\alpha(T_{\text{freeze}} - T^*), \quad \eta_{N,\text{eff}}(t) = \eta_{N,0}(0.55 + 0.45\alpha(t))$ |
 
 * **Numerical Safeguards:** Terminal empty-tank `solve_ivp` events and residual mass/pressure cutoffs ($m_{\min} = 10^{-3}\text{ kg}$, $P_{\min} = 0.05\text{ MPa}$) prevent division-by-zero thermal singularities during full tank depletion.
 * **Coast-Phase Recovery:** When the valve closes ($\dot{m} = 0$), bus thermal soakback warms the nozzle and residual throat frost sublimates into vacuum (faster in sunlight, slower in eclipse).
-
----
-
-## Run Locally
-
-```bash
-git clone [https://github.com/samleews/CubeSat_Thruster_AME310.git](https://github.com/samleews/CubeSat_Thruster_AME310.git)
-cd CubeSat_Thruster_AME310
-python -m venv .venv
-# Windows PowerShell:
-.\.venv\Scripts\Activate.ps1
-# macOS / Linux:
-# source .venv/bin/activate
-
-pip install -r requirements.txt
-streamlit run app.py
-```
 
 ---
 
@@ -75,5 +58,22 @@ cubesat_thruster_ame310/
 │   └── missions.py               # 4 engineering missions, constraints & scoring logic
 ├── requirements.txt
 └── README.md
+```
 
 ---
+
+## 🚀 Running Locally
+
+1. **Clone the repository:**
+   ```bash
+   git clone [https://github.com/](https://github.com/)<your-username>/cubesat_thruster_ame310.git
+   cd cubesat_thruster_ame310
+   ```
+2. **Install dependencies:**
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. **Launch the Streamlit app:**
+   ```bash
+   streamlit run app.py
+   ```
