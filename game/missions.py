@@ -93,6 +93,41 @@ MISSIONS = {
             "max_battery_Wh": 1.5,
         },
     },
+    "Mission 4 — Deep-Eclipse Compound Fault (Hard Mode)": {
+        "type": "hohmann",
+        "alt1_km": 400.0,
+        "alt2_km": 480.0,
+        "m_dry": 14.0,
+        "V_tank_L": 4.0,
+        "P_init_MPa": 22.0,
+        "T_init_K": 290.0,
+        "eta_nozzle": 0.84,
+        "Q_tank_wall": 1.5,
+        "briefing": (
+            "Raise a **14 kg CubeSat** (locked 4.0 L tank at 22 MPa, degraded $\\eta_N = 0.84$ nozzle) from "
+            "**400 km** to **480 km** under tight thrust (**≤ 18 N**), burn-time (**≤ 150 s**), and battery "
+            "(**≤ 1.20 Wh**) limits. Expect off-nominal conditions during coast that require active mid-flight retuning."
+        ),
+        "anomaly": {
+            "title": "⚠️ Compound Fault: Deep Eclipse + Power Bus Brownout",
+            "message": (
+                "Two faults occurred during coast: (1) Earth's umbra dropped ambient wall heating to **0.0 W** "
+                "(no thermal recovery), and (2) a battery bus brownout capped the Burn 2 heater at **15 W**. "
+                "You must **retune both the Burn 2 Regulator and Heater** before firing to avoid freezing the valve "
+                "or blowing the 1.20 Wh battery budget."
+            ),
+            "burn2_max_heater_W": 15.0,
+            "coast_Q_wall_W": 0.0,
+        },
+        "constraints": {
+            "min_T_K": 240.0,
+            "min_prop_margin_pct": 12.0,
+            "max_heater_W": 50.0,
+            "max_peak_thrust_N": 18.0,
+            "max_burn_time_s": 150.0,
+            "max_battery_Wh": 1.20,
+        },
+    },
 }
 
 
