@@ -38,6 +38,7 @@ def plot_hohmann_animation(
     - Freeze-risk spacecraft color coding
     - Live on-chart thermodynamic HUD
     - Actual vs. Target orbit comparison on undershoot
+    - Stage-by-stage playback controls (Burn 1, Coast, Burn 2, All, Pause)
     """
     # Exaggerated visual radii (Earth = 0.65, Start = 1.0, Target = 1.55)
     r_earth = 0.65
@@ -86,7 +87,6 @@ def plot_hohmann_animation(
             frac = (tk - t_b1_end) / max(t_coast_end - t_b1_end, 1e-6)
             theta = np.pi * frac  # 0 -> pi along Hohmann transfer ellipse
             x, y = ellipse_pos(theta)
-            # Numerical tangent along ellipse
             x2, y2 = ellipse_pos(theta + 0.02)
             dx, dy = x2 - x, y2 - y
             norm = np.hypot(dx, dy) or 1.0
@@ -284,6 +284,12 @@ def plot_hohmann_animation(
         frames=frames,
     )
 
+    # Group frame names by mission stage for step-by-step playback
+    b1_frames = [str(k) for k in range(n_frames) if phases[k].startswith("BURN 1")]
+    coast_frames = [str(k) for k in range(n_frames) if phases[k].startswith("COAST")]
+    b2_frames = [str(k) for k in range(n_frames) if phases[k].startswith("BURN 2")]
+    anim_opts = dict(frame=dict(duration=65, redraw=True), fromcurrent=False, transition=dict(duration=0))
+
     fig.update_layout(
         template="plotly_dark",
         height=490,
@@ -303,15 +309,18 @@ def plot_hohmann_animation(
                 showactive=False,
                 bgcolor="#1e293b",
                 bordercolor="#475569",
-                font=dict(color="#f8fafc"),
+                font=dict(color="#f8fafc", size=11),
                 buttons=[
+                    dict(label="▶ Burn 1", method="animate", args=[b1_frames, anim_opts]),
+                    dict(label="▶ Coast", method="animate", args=[coast_frames, anim_opts]),
+                    dict(label="▶ Burn 2", method="animate", args=[b2_frames, anim_opts]),
                     dict(
-                        label="▶ Play",
+                        label="▶ All",
                         method="animate",
                         args=[None, dict(frame=dict(duration=65, redraw=True), fromcurrent=True, transition=dict(duration=0))],
                     ),
                     dict(
-                        label="⏸ Pause",
+                        label="⏸",
                         method="animate",
                         args=[[None], dict(frame=dict(duration=0, redraw=False), mode="immediate", transition=dict(duration=0))],
                     ),
@@ -321,8 +330,8 @@ def plot_hohmann_animation(
         sliders=[
             dict(
                 active=0,
-                x=0.22,
-                len=0.76,
+                x=0.46,
+                len=0.52,
                 y=0.03,
                 yanchor="bottom",
                 currentvalue=dict(visible=False),
