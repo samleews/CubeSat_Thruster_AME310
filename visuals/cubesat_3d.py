@@ -149,9 +149,11 @@ def render_cubesat_3d(
     <button id="playBtn">▶ Play</button>
     <select id="speedSel" title="Playback Speed">
       <option value="0.5">0.5×</option>
-      <option value="1" selected>1×</option>
+      <option value="1" selected>1× (Real Time)</option>
       <option value="2">2×</option>
-      <option value="4">4×</option>
+      <option value="5">5×</option>
+      <option value="10">10×</option>
+      <option value="25">25×</option>
     </select>
     <button id="labelBtn" class="secondary">🏷️ Labels: ON</button>
     <input id="scrubber" type="range" min="0" max="1" value="0" step="1" />
@@ -440,20 +442,29 @@ const playBtn = document.getElementById("playBtn");
 const speedSel = document.getElementById("speedSel");
 const labelBtn = document.getElementById("labelBtn");
 scrubber.max = DATA.t.length - 1;
-let frame = 0, playing = false, speed = 1.0, lastTick = 0;
+scrubber.max = DATA.t.length - 1;
+let frame = 0, playing = false, speed = 1.0;
+let simTime = DATA.t[0], lastTs = null;
 
 speedSel.onchange = () => {{ speed = parseFloat(speedSel.value); }};
 playBtn.onclick = () => {{
   if (!playing && frame >= DATA.t.length - 1) {{
     frame = 0;
+    simTime = DATA.t[0];
     scrubber.value = 0;
     applyFrame(0);
   }}
   playing = !playing;
+  lastTs = null;
   playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
 }};
 labelBtn.onclick = () => {{ showLabels = !showLabels; labelBtn.textContent = showLabels ? "🏷️ Labels: ON" : "🏷️ Labels: OFF"; }};
-scrubber.oninput = () => {{ frame = parseInt(scrubber.value, 10); applyFrame(frame); }};
+scrubber.oninput = () => {{
+  frame = parseInt(scrubber.value, 10);
+  simTime = DATA.t[frame];
+  lastTs = null;
+  applyFrame(frame);
+}};
 
 function applyFrame(i) {{
   const Tt = DATA.T_tank[i], Tth = DATA.T_throat[i], Fk = DATA.F[i];
@@ -538,16 +549,31 @@ function applyFrame(i) {{
 applyFrame(0);
 function animate(ts) {{
   requestAnimationFrame(animate);
-  if (playing && ts - lastTick > 55 / speed) {{
-    if (frame < DATA.t.length - 1) {{
-      frame += 1;
+  if (playing) {{
+    if (lastTs === null) lastTs = ts;
+    const dtSec = Math.min((ts - lastTs) / 1000.0, 0.25);
+    lastTs = ts;
+    simTime += dtSec * speed;
+
+    const tEnd = DATA.t[DATA.t.length - 1];
+    if (simTime >= tEnd) {{
+      simTime = tEnd;
+      frame = DATA.t.length - 1;
       scrubber.value = frame;
       applyFrame(frame);
-    }} else {{
       playing = false;
       playBtn.textContent = "▶ Play";
+    }} else {{
+      let nextFrame = frame;
+      while (nextFrame < DATA.t.length - 1 && DATA.t[nextFrame + 1] <= simTime) {{
+        nextFrame++;
+      }}
+      if (nextFrame !== frame) {{
+        frame = nextFrame;
+        scrubber.value = frame;
+        applyFrame(frame);
+      }}
     }}
-    lastTick = ts;
   }}
   renderer.render(scene, camera);
   updateCallouts();

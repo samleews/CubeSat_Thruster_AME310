@@ -97,9 +97,11 @@ def render_live_freeplay_player(
     <button id="playBtn">▶ Play</button>
     <select id="speedSel" title="Playback Speed">
       <option value="0.5">0.5×</option>
-      <option value="1" selected>1×</option>
+      <option value="1" selected>1× (Real Time)</option>
       <option value="2">2×</option>
-      <option value="4">4×</option>
+      <option value="5">5×</option>
+      <option value="10">10×</option>
+      <option value="25">25×</option>
     </select>
     <input id="scrubber" type="range" min="0" max="1" value="0" step="1" />
     <span id="tlabel">t = 0.0 s</span>
@@ -417,36 +419,57 @@ const scrubber = document.getElementById("scrubber");
 const playBtn = document.getElementById("playBtn");
 const speedSel = document.getElementById("speedSel");
 scrubber.max = D.t.length - 1;
-let frame = 0, playing = false, speed = 1.0, lastTick = 0;
+
+let frame = 0, playing = false, speed = 1.0;
+let simTime = D.t[0], lastTs = null;
 
 speedSel.onchange = () => {{ speed = parseFloat(speedSel.value); }};
 playBtn.onclick = () => {{
   if (!playing && frame >= D.t.length - 1) {{
     frame = 0;
+    simTime = D.t[0];
     scrubber.value = 0;
     renderAll(0);
   }}
   playing = !playing;
+  lastTs = null;
   playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
 }};
 scrubber.oninput = () => {{
   frame = parseInt(scrubber.value, 10);
+  simTime = D.t[frame];
+  lastTs = null;
   renderAll(frame);
 }};
 
 renderAll(0);
 function loop(ts) {{
   requestAnimationFrame(loop);
-  if (playing && ts - lastTick > 55 / speed) {{
-    if (frame < D.t.length - 1) {{
-      frame += 1;
+  if (playing) {{
+    if (lastTs === null) lastTs = ts;
+    const dtSec = Math.min((ts - lastTs) / 1000.0, 0.25);
+    lastTs = ts;
+    simTime += dtSec * speed;
+
+    const tEnd = D.t[D.t.length - 1];
+    if (simTime >= tEnd) {{
+      simTime = tEnd;
+      frame = D.t.length - 1;
       scrubber.value = frame;
       renderAll(frame);
-    }} else {{
       playing = false;
       playBtn.textContent = "▶ Play";
+    }} else {{
+      let nextFrame = frame;
+      while (nextFrame < D.t.length - 1 && D.t[nextFrame + 1] <= simTime) {{
+        nextFrame++;
+      }}
+      if (nextFrame !== frame) {{
+        frame = nextFrame;
+        scrubber.value = frame;
+        renderAll(frame);
+      }}
     }}
-    lastTick = ts;
   }}
 }}
 requestAnimationFrame(loop);
