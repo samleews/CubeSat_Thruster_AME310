@@ -1,12 +1,14 @@
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+
 def plot_transient_dashboard(res: dict) -> go.Figure:
-    """4-panel time-series plot with shaded Burn 1, Coast, and Burn 2 regions."""
+    """4-panel time-series plot with optional shaded Burn 1, Coast, and Burn 2 phases."""
+    has_phases = "t_burn1_end" in res
     t_min = res["t"] / 60.0
-    t1 = res["t_burn1_end"] / 60.0
-    t2 = res["t_coast_end"] / 60.0
-    t3 = res["t_burn2_end"] / 60.0
+    t1 = res.get("t_burn1_end", 0.0) / 60.0
+    t2 = res.get("t_coast_end", 0.0) / 60.0
+    t3 = res.get("t_burn2_end", 0.0) / 60.0
 
     fig = make_subplots(
         rows=2, cols=2,
@@ -31,9 +33,10 @@ def plot_transient_dashboard(res: dict) -> go.Figure:
     # Shade Burn 1, Coast, and Burn 2 across all subplots
     for r in (1, 2):
         for c in (1, 2):
-            fig.add_vrect(x0=0, x1=t1, fillcolor="rgba(239, 68, 68, 0.14)", line_width=0, row=r, col=c)
-            fig.add_vrect(x0=t1, x1=t2, fillcolor="rgba(56, 189, 248, 0.08)", line_width=0, row=r, col=c)
-            fig.add_vrect(x0=t2, x1=t3, fillcolor="rgba(239, 68, 68, 0.14)", line_width=0, row=r, col=c)
+            if has_phases:
+                fig.add_vrect(x0=0, x1=t1, fillcolor="rgba(239, 68, 68, 0.14)", line_width=0, row=r, col=c)
+                fig.add_vrect(x0=t1, x1=t2, fillcolor="rgba(56, 189, 248, 0.08)", line_width=0, row=r, col=c)
+                fig.add_vrect(x0=t2, x1=t3, fillcolor="rgba(239, 68, 68, 0.14)", line_width=0, row=r, col=c)
 
     fig.update_xaxes(title_text="Mission Time [min]", row=2, col=1)
     fig.update_xaxes(title_text="Mission Time [min]", row=2, col=2)

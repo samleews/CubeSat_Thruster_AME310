@@ -1,352 +1,446 @@
 import json
+import numpy as np
+
 
 def render_live_freeplay_player(
     res: dict,
-    gas_name: str,
-    use_regulator: bool,
-    use_heater: bool,
-    Q_heater: float,
-    burn_duration: float,
+    gas_name: str = "Nitrogen",
+    use_regulator: bool = False,
+    use_heater: bool = False,
+    Q_heater: float = 0.0,
+    burn_duration: float = 90.0,
+    T_freeze: float = 215.0,
+    T_valve_freeze: float = 230.0,
 ) -> str:
-    """Self-contained 60 FPS HTML/SVG/Canvas player with live failure-point annotations."""
-    t_list = [round(float(x), 3) for x in res["t"]]
-    T_list = [round(float(x), 2) for x in res["T"]]
-    m_list = [round(float(x), 4) for x in res["m"]]
-    m_init = float(res["m_init"])
+    """Return self-contained HTML5 Canvas 2D thruster schematic + 6 synchronized live telemetry plots."""
+    t = np.asarray(res["t"], dtype=float)
+    P_MPa = np.asarray(res["P"], dtype=float) / 1e6
+    T_tank = np.asarray(res["T"], dtype=float)
+    F_nom = np.asarray(res["F"], dtype=float)
+    F = np.asarray(res.get("F_plugged", res["F"]), dtype=float)
+    dv = np.asarray(res["dv"], dtype=float)
+    T_throat = np.asarray(res.get("T_throat", T_tank * 0.83), dtype=float)
+    open_pct = 100.0 * np.asarray(res.get("throat_open_frac", np.ones_like(t)), dtype=float)
+    eta_pct = 100.0 * np.asarray(res.get("eta_eff", np.full_like(t, 0.92)), dtype=float)
 
-    # Detect failure indices
-    freeze_idx = next((i for i, temp in enumerate(T_list) if temp < 230.0), -1)
-    depleted = (t_list[-1] < burn_duration - 0.5) and (m_list[-1] <= 0.025 * m_init)
-    deplete_idx = len(t_list) - 1 if depleted else -1
-
+    n = len(t)
+    idx = np.linspace(0, n - 1, min(n, 140), dtype=int)
     payload = {
-        "t": t_list,
-        "dv": [round(float(x), 3) for x in res["dv"]],
-        "P": [round(float(x) / 1e6, 3) for x in res["P"]],
-        "T": T_list,
-        "m": m_list,
-        "F": [round(float(x), 3) for x in res["F"]],
-        "isp": [round(float(x), 2) for x in res["isp"]],
-        "m_init": m_init,
-        "freeze_idx": freeze_idx,
-        "deplete_idx": deplete_idx,
+        "t": np.round(t[idx], 2).tolist(),
+        "P": np.round(P_MPa[idx], 3).tolist(),
+        "T": np.round(T_tank[idx], 2).tolist(),
+        "F": np.round(F[idx], 3).tolist(),
+        "F_nom": np.round(F_nom[idx], 3).tolist(),
+        "F_max": float(max(F_nom.max(), 1e-3)),
+        "dv": np.round(dv[idx], 2).tolist(),
+        "T_throat": np.round(T_throat[idx], 2).tolist(),
+        "open_pct": np.round(open_pct[idx], 1).tolist(),
+        "eta_pct": np.round(eta_pct[idx], 2).tolist(),
+        "gas_name": gas_name,
+        "use_regulator": bool(use_regulator),
+        "use_heater": bool(use_heater and Q_heater > 0),
+        "Q_heater": float(Q_heater if use_heater else 0.0),
+        "T_freeze": float(T_freeze),
+        "T_valve_freeze": float(T_valve_freeze),
     }
     data_json = json.dumps(payload)
 
-    reg_svg = (
-        '<rect x="305" y="64" width="100" height="48" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="2.5"/>'
-        '<text x="355" y="85" fill="#f8fafc" font-size="11" font-weight="bold" text-anchor="middle">REGULATOR</text>'
-        '<text x="355" y="101" fill="#38bdf8" font-size="10" text-anchor="middle">ACTIVE</text>'
-        if use_regulator
-        else '<line x1="305" y1="88" x2="405" y2="88" stroke="#475569" stroke-width="6"/>'
-             '<text x="355" y="114" fill="#64748b" font-size="10" text-anchor="middle">Regulator Off</text>'
-    )
-
-    heater_svg = (
-        f'<rect x="435" y="64" width="105" height="48" rx="6" fill="#1e293b" stroke="#f97316" stroke-width="2.5"/>'
-        f'<text x="487" y="85" fill="#f8fafc" font-size="11" font-weight="bold" text-anchor="middle">HEATER</text>'
-        f'<text x="487" y="101" fill="#f97316" font-size="10" text-anchor="middle">Q = {Q_heater:.0f} W</text>'
-        if use_heater
-        else '<line x1="435" y1="88" x2="540" y2="88" stroke="#475569" stroke-width="6"/>'
-             '<text x="487" y="114" fill="#64748b" font-size="10" text-anchor="middle">Heater Off</text>'
-    )
-
     return f"""
-    <style>
-      * {{ box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }}
-      body {{ margin: 0; background: transparent; color: #f8fafc; }}
-      .bar {{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }}
-      button, select {{
-        background: #1e293b; color: #f8fafc; border: 1px solid #334155;
-        border-radius: 6px; padding: 6px 13px; font-size: 13px; cursor: pointer; transition: 0.15s;
-      }}
-      button:hover, select:hover {{ background: #334155; border-color: #38bdf8; }}
-      .btn-primary {{ background: #0284c7; border-color: #38bdf8; font-weight: 600; }}
-      .btn-primary:hover {{ background: #0369a1; }}
-      .kpis {{ display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px; }}
-      .kpi {{ background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 8px 11px; }}
-      .kpi-lbl {{ font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.4px; }}
-      .kpi-val {{ font-size: 18px; font-weight: 700; margin-top: 2px; }}
-      .warn {{ display: none; background: rgba(239,68,68,0.16); border: 1px solid #ef4444;
-               color: #fca5a5; padding: 7px 12px; border-radius: 6px; margin-bottom: 10px; font-size: 12.5px; }}
-      .panel {{ background: #0f172a; border: 1px solid #1e293b; border-radius: 10px; padding: 10px; margin-bottom: 10px; }}
-      canvas {{ width: 100%; height: 295px; display: block; }}
-    </style>
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }}
+  body {{ background: #0b1120; color: #e2e8f0; }}
+  #container {{ width: 100%; padding: 8px; }}
+  #stage {{
+    position: relative; width: 100%; height: 290px; background: #0f172a;
+    border: 1px solid #1e293b; border-radius: 10px; overflow: hidden;
+  }}
+  #schematic {{ width: 100%; height: 100%; display: block; }}
+  #controls {{
+    display: flex; align-items: center; gap: 10px; margin: 10px 0;
+    background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 8px 12px;
+  }}
+  button {{
+    background: #2563eb; color: #fff; border: none; border-radius: 6px;
+    padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }}
+  button:hover {{ background: #1d4ed8; }}
+  input[type=range] {{ flex: 1; accent-color: #38bdf8; cursor: pointer; }}
+  #tlabel {{ font-family: monospace; font-size: 12px; color: #94a3b8; min-width: 90px; text-align: right; }}
+  #plots {{
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+  }}
+  .plot-card {{
+    background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 8px;
+  }}
+  .plot-hdr {{
+    display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px;
+  }}
+  .plot-title {{ font-size: 11.5px; font-weight: 700; color: #cbd5e1; }}
+  .plot-val {{ font-family: monospace; font-size: 11.5px; font-weight: 700; color: #38bdf8; }}
+  .plot-canvas {{ width: 100%; height: 155px; display: block; }}
+</style>
+</head>
+<body>
+<div id="container">
+  <div id="stage">
+    <canvas id="schematic"></canvas>
+  </div>
 
-    <div class="bar">
-      <button id="btnPlay" class="btn-primary">▶ Play</button>
-      <button id="btnPause">⏸ Pause</button>
-      <button id="btnReset">↺ Reset</button>
-      <select id="selSpeed">
-        <option value="0.5">0.5x (Slow)</option>
-        <option value="1">1x (Real-Time)</option>
-        <option value="5" selected>5x (Fast)</option>
-        <option value="20">20x (Turbo)</option>
-      </select>
-      <select id="selMetric">
-        <option value="dv">Cumulative Δv [m/s]</option>
-        <option value="P">Tank Pressure P(t) [MPa]</option>
-        <option value="T">Tank Temperature T(t) [K]</option>
-        <option value="m">Propellant Mass m(t) [kg]</option>
-        <option value="F">Thruster Force F(t) [N]</option>
-        <option value="isp">Specific Impulse Isp [s]</option>
-      </select>
+  <div id="controls">
+    <button id="playBtn">⏸ Pause</button>
+    <input id="scrubber" type="range" min="0" max="1" value="0" step="1" />
+    <span id="tlabel">t = 0.0 s</span>
+  </div>
+
+  <div id="plots">
+    <div class="plot-card">
+      <div class="plot-hdr"><span class="plot-title">Tank Pressure P [MPa]</span><span class="plot-val" id="v_P">—</span></div>
+      <canvas class="plot-canvas" id="c_P"></canvas>
     </div>
-
-    <div class="kpis">
-      <div class="kpi"><div class="kpi-lbl">Time</div><div class="kpi-val" id="kTime">0.0 s</div></div>
-      <div class="kpi"><div class="kpi-lbl">Created Δv</div><div class="kpi-val" id="kDv" style="color:#4ade80;">0.00 m/s</div></div>
-      <div class="kpi"><div class="kpi-lbl">Tank Pressure</div><div class="kpi-val" id="kP" style="color:#38bdf8;">0.00 MPa</div></div>
-      <div class="kpi"><div class="kpi-lbl">Tank Temp</div><div class="kpi-val" id="kT" style="color:#f97316;">0.0 K</div></div>
-      <div class="kpi"><div class="kpi-lbl">Thrust | Isp</div><div class="kpi-val" id="kF">0.00 N</div></div>
+    <div class="plot-card">
+      <div class="plot-hdr"><span class="plot-title">Tank Temp T [K]</span><span class="plot-val" id="v_T">—</span></div>
+      <canvas class="plot-canvas" id="c_T"></canvas>
     </div>
-
-    <div class="warn" id="warnBox"></div>
-
-    <div class="panel" style="text-align:center;">
-      <svg viewBox="0 0 720 165" width="100%" height="148" xmlns="http://www.w3.org/2000/svg">
-        <rect x="15" y="8" width="245" height="148" rx="10" fill="none" stroke="#38bdf8" stroke-dasharray="6,4" stroke-width="1.8"/>
-        <text x="137" y="26" fill="#38bdf8" font-size="11" font-weight="bold" text-anchor="middle">TRANSIENT TANK</text>
-
-        <rect id="tankShell" x="45" y="40" width="185" height="86" rx="34" fill="#1e293b" stroke="#38bdf8" stroke-width="3"/>
-        <rect id="tankFill" x="52" y="47" width="171" height="72" rx="27" fill="#38bdf8" opacity="0.4"/>
-        <text id="tankTitle" x="137" y="78" fill="#f8fafc" font-size="13" font-weight="bold" text-anchor="middle">{gas_name} (100%)</text>
-        <text id="tankSub" x="137" y="98" fill="#cbd5e1" font-size="11" text-anchor="middle">0.0 MPa | 0 K</text>
-
-        <line x1="230" y1="88" x2="305" y2="88" stroke="#94a3b8" stroke-width="6"/>
-
-        <rect x="285" y="8" width="420" height="148" rx="10" fill="none" stroke="#f97316" stroke-dasharray="6,4" stroke-width="1.8"/>
-        <text x="495" y="26" fill="#f97316" font-size="11" font-weight="bold" text-anchor="middle">SSSF THRUSTER</text>
-
-        {reg_svg}
-        <line x1="405" y1="88" x2="435" y2="88" stroke="#94a3b8" stroke-width="6"/>
-        {heater_svg}
-        <line x1="540" y1="88" x2="570" y2="88" stroke="#94a3b8" stroke-width="6"/>
-
-        <polygon points="570,68 595,79 655,53 655,123 595,97 570,108" fill="#334155" stroke="#e2e8f0" stroke-width="2"/>
-        <text id="nozzleTxt" x="615" y="143" fill="#cbd5e1" font-size="11" text-anchor="middle">F = 0.00 N</text>
-
-        <polygon id="plume" points="657,57 705,38 705,138 657,119" fill="#f97316" opacity="0"/>
-      </svg>
+    <div class="plot-card">
+      <div class="plot-hdr"><span class="plot-title">Thrust F [N]</span><span class="plot-val" id="v_F">—</span></div>
+      <canvas class="plot-canvas" id="c_F"></canvas>
     </div>
-
-    <div class="panel">
-      <canvas id="chart" width="900" height="295"></canvas>
+    <div class="plot-card">
+      <div class="plot-hdr"><span class="plot-title">Cumulative Δv [m/s]</span><span class="plot-val" id="v_dv">—</span></div>
+      <canvas class="plot-canvas" id="c_dv"></canvas>
     </div>
+    <div class="plot-card">
+      <div class="plot-hdr"><span class="plot-title">Effective Nozzle η_N(t) [%]</span><span class="plot-val" id="v_eta" style="color:#c084fc;">—</span></div>
+      <canvas class="plot-canvas" id="c_eta"></canvas>
+    </div>
+    <div class="plot-card">
+      <div class="plot-hdr"><span class="plot-title">Throat T* [K] & Open Area [%]</span><span class="plot-val" id="v_thr" style="color:#4ade80;">—</span></div>
+      <canvas class="plot-canvas" id="c_thr"></canvas>
+    </div>
+  </div>
+</div>
 
-    <script>
-      const D = {data_json};
-      const META = {{
-        dv:  {{ label: "Cumulative Δv [m/s]", color: "#4ade80" }},
-        P:   {{ label: "Tank Pressure P(t) [MPa]", color: "#38bdf8" }},
-        T:   {{ label: "Tank Temperature T(t) [K]", color: "#f97316" }},
-        m:   {{ label: "Propellant Mass m(t) [kg]", color: "#a78bfa" }},
-        F:   {{ label: "Thruster Force F(t) [N]", color: "#e879f9" }},
-        isp: {{ label: "Specific Impulse Isp [s]", color: "#facc15" }},
-      }};
+<script>
+const D = {data_json};
+const sch = document.getElementById("schematic");
+const sctx = sch.getContext("2d");
 
-      let simTime = 0, playing = false, lastTs = null;
-      const tMax = D.t[D.t.length - 1] || 1;
-      const canvas = document.getElementById("chart");
-      const ctx = canvas.getContext("2d");
+function tempColorCSS(T) {{
+  const stops = [
+    [180, 37, 99, 235],
+    [235, 56, 189, 248],
+    [290, 34, 197, 94],
+    [355, 245, 158, 11],
+    [420, 239, 68, 68],
+  ];
+  const Tc = Math.max(180, Math.min(420, T));
+  for (let i = 0; i < stops.length - 1; i++) {{
+    const a = stops[i], b = stops[i + 1];
+    if (Tc >= a[0] && Tc <= b[0]) {{
+      const u = (Tc - a[0]) / (b[0] - a[0]);
+      const r = Math.round(a[1] + (b[1] - a[1]) * u);
+      const g = Math.round(a[2] + (b[2] - a[2]) * u);
+      const bl = Math.round(a[3] + (b[3] - a[3]) * u);
+      return `rgb(${{r}},${{g}},${{bl}})`;
+    }}
+  }}
+  return "rgb(34,197,94)";
+}}
 
-      let W = 900, H = 295;
-      function resizeCanvas() {{
-        const dpr = window.devicePixelRatio || 1;
-        const rect = canvas.getBoundingClientRect();
-        W = rect.width || 900;
-        H = rect.height || 295;
-        canvas.width = Math.round(W * dpr);
-        canvas.height = Math.round(H * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }}
-      window.addEventListener("resize", () => {{ resizeCanvas(); draw(getIndexForTime(simTime)); }});
-      resizeCanvas();
+function drawSchematic(idx) {{
+  const dpr = window.devicePixelRatio || 1;
+  const W = sch.clientWidth, H = sch.clientHeight;
+  if (sch.width !== W * dpr || sch.height !== H * dpr) {{
+    sch.width = W * dpr; sch.height = H * dpr;
+  }}
+  sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  sctx.clearRect(0, 0, W, H);
 
-      function getIndexForTime(tVal) {{
-        let i = 0;
-        while (i < D.t.length - 1 && D.t[i + 1] <= tVal) i++;
-        return i;
-      }}
+  const P = D.P[idx], T = D.T[idx], F = D.F[idx], Tth = D.T_throat[idx], openP = D.open_pct[idx];
+  const cy = H * 0.54;
+  const valveFrozen = T < D.T_valve_freeze;
+  const nozFrozen = Tth < D.T_freeze || openP < 95.0;
 
-      function drawAnnotation(xMap, yMap, fIdx, arr, label, color, pad, W, H) {{
-        const fx = xMap(D.t[fIdx]);
-        const fy = yMap(arr[fIdx]);
-        const yValStr = arr[fIdx].toFixed(arr[fIdx] < 10 ? 2 : 1);
+  // Header status
+  sctx.fillStyle = "#94a3b8";
+  sctx.font = "600 12px monospace";
+  sctx.fillText(`PROPELLANT: ${{D.gas_name}}   |   P = ${{P.toFixed(2)}} MPa   |   T_tank = ${{T.toFixed(1)}} K   |   T* = ${{Tth.toFixed(1)}} K`, 16, 24);
 
-        ctx.save();
-        ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.5;
+  // Status pill
+  const statusText = (valveFrozen && nozFrozen) ? "❄ VALVE + NOZZLE FREEZE"
+    : valveFrozen ? "❄ VALVE FREEZE (< 230 K)"
+    : nozFrozen ? "❄ NOZZLE PLUGGING"
+    : "● NOMINAL FLOW";
+  sctx.fillStyle = (valveFrozen || nozFrozen) ? "#f87171" : "#4ade80";
+  sctx.font = "700 12px monospace";
+  sctx.fillText(statusText, W - 210, 24);
 
-        // Vertical dashed line to x-axis
-        ctx.beginPath();
-        ctx.moveTo(fx, pad.t);
-        ctx.lineTo(fx, H - pad.b);
-        ctx.stroke();
+  // 1. Propellant Tank
+  const tx = W * 0.10, tw = W * 0.24, th = 120;
+  const tankCol = tempColorCSS(T);
+  sctx.fillStyle = tankCol;
+  sctx.globalAlpha = 0.25;
+  sctx.beginPath();
+  sctx.roundRect(tx, cy - th/2, tw, th, 44);
+  sctx.fill();
+  sctx.globalAlpha = 1.0;
+  sctx.strokeStyle = tankCol;
+  sctx.lineWidth = 3;
+  sctx.stroke();
 
-        // Horizontal dashed line to y-axis
-        ctx.beginPath();
-        ctx.moveTo(pad.l, fy);
-        ctx.lineTo(fx, fy);
-        ctx.stroke();
-        ctx.setLineDash([]);
+  sctx.fillStyle = "#f8fafc";
+  sctx.font = "700 13px system-ui";
+  sctx.textAlign = "center";
+  sctx.fillText("Propellant Tank", tx + tw/2, cy - 8);
+  sctx.font = "12px monospace";
+  sctx.fillStyle = "#cbd5e1";
+  sctx.fillText(`${{T.toFixed(1)}} K · ${{P.toFixed(1)}} MPa`, tx + tw/2, cy + 12);
 
-        // Y-axis value badge
-        ctx.font = "bold 11px system-ui";
-        const yw = Math.max(44, ctx.measureText(yValStr).width + 10);
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.roundRect(pad.l - yw - 4, fy - 9, yw, 18, 4);
-        ctx.fill();
-        ctx.fillStyle = "#0f172a";
-        ctx.textAlign = "center";
-        ctx.fillText(yValStr, pad.l - yw / 2 - 4, fy + 4);
-        ctx.textAlign = "left";
+  // Feed Pipe
+  const pStart = tx + tw, pEnd = W * 0.64;
+  sctx.strokeStyle = tankCol;
+  sctx.lineWidth = 10;
+  sctx.beginPath();
+  sctx.moveTo(pStart, cy);
+  sctx.lineTo(pEnd, cy);
+  sctx.stroke();
 
-        // Failure dot
-        ctx.fillStyle = color;
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(fx, fy, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+  // 2. Regulator / Solenoid Valve
+  const vx = W * 0.41;
+  sctx.fillStyle = valveFrozen ? "#38bdf8" : (D.use_regulator ? "#0284c7" : "#334155");
+  sctx.strokeStyle = valveFrozen ? "#e0f2fe" : "#94a3b8";
+  sctx.lineWidth = valveFrozen ? 4 : 2;
+  sctx.beginPath();
+  sctx.roundRect(vx - 30, cy - 28, 60, 56, 8);
+  sctx.fill();
+  sctx.stroke();
+  sctx.fillStyle = "#f8fafc";
+  sctx.font = "700 11px system-ui";
+  sctx.fillText(D.use_regulator ? "Regulator" : "Valve", vx, cy + 4);
+  if (valveFrozen) {{
+    sctx.fillStyle = "#fca5a5";
+    sctx.font = "700 10.5px monospace";
+    sctx.fillText("❄ FROZEN", vx, cy - 36);
+  }}
 
-        // Callout pill
-        ctx.font = "bold 11.5px system-ui";
-        const tw = ctx.measureText(label).width;
-        const bx = (fx + tw + 22 > W - pad.r) ? (fx - tw - 18) : (fx + 8);
-        const by = Math.max(pad.t + 6, Math.min(H - pad.b - 28, fy - 24));
-        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.roundRect(bx, by, tw + 12, 22, 5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = color;
-        ctx.fillText(label, bx + 6, by + 15);
-        ctx.restore();
-      }}
+  // 3. Resistojet Heater Coils
+  const hx = W * 0.54;
+  const hOn = D.use_heater && F > 0.02;
+  sctx.strokeStyle = hOn ? "#f97316" : "#475569";
+  sctx.lineWidth = 4;
+  for (let k = -2; k <= 2; k++) {{
+    sctx.beginPath();
+    sctx.arc(hx + k * 10, cy, 18, 0, Math.PI * 2);
+    sctx.stroke();
+  }}
+  sctx.fillStyle = hOn ? "#fdba74" : "#94a3b8";
+  sctx.font = "700 11px system-ui";
+  sctx.fillText(hOn ? `Heater (${{D.Q_heater.toFixed(0)}} W)` : "Heater (OFF)", hx, cy + 38);
 
-      function draw(idx) {{
-        const t = D.t[idx], dv = D.dv[idx], P = D.P[idx], T = D.T[idx], m = D.m[idx], F = D.F[idx], isp = D.isp[idx];
-        const fillPct = Math.max(2, Math.min(100, 100 * (m / D.m_init)));
-        const frozen = (D.freeze_idx !== -1 && idx >= D.freeze_idx);
-        const depleted = (D.deplete_idx !== -1 && idx >= D.deplete_idx);
+  // 4. Converging-Diverging Nozzle
+  const nx = pEnd;
+  const nozCol = tempColorCSS(Tth);
+  sctx.fillStyle = nozCol;
+  sctx.globalAlpha = 0.25;
+  sctx.beginPath();
+  sctx.moveTo(nx, cy - 22);
+  sctx.lineTo(nx + 32, cy - 10);
+  sctx.lineTo(nx + 95, cy - 42);
+  sctx.lineTo(nx + 95, cy + 42);
+  sctx.lineTo(nx + 32, cy + 10);
+  sctx.lineTo(nx, cy + 22);
+  sctx.closePath();
+  sctx.fill();
+  sctx.globalAlpha = 1.0;
+  sctx.strokeStyle = nozCol;
+  sctx.lineWidth = 2.5;
+  sctx.stroke();
 
-        document.getElementById("kTime").textContent = t.toFixed(1) + " s";
-        document.getElementById("kDv").textContent = dv.toFixed(2) + " m/s";
-        document.getElementById("kP").textContent = P.toFixed(2) + " MPa";
-        document.getElementById("kT").textContent = T.toFixed(1) + " K";
-        document.getElementById("kF").textContent = F.toFixed(2) + " N | " + isp.toFixed(0) + " s";
+  // Frost collar at throat
+  if (openP < 99.0) {{
+    const iceFrac = (100 - openP) / 100;
+    sctx.fillStyle = "rgba(224, 242, 254, 0.85)";
+    sctx.beginPath();
+    sctx.ellipse(nx + 32, cy, 8 + 10 * iceFrac, 12 + 12 * iceFrac, 0, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.fillStyle = "#fca5a5";
+    sctx.font = "700 10.5px monospace";
+    sctx.fillText(`❄ ${{openP.toFixed(0)}}% OPEN`, nx + 32, cy - 36);
+  }}
+  sctx.fillStyle = "#cbd5e1";
+  sctx.font = "700 11px system-ui";
+  sctx.fillText("Bell Nozzle", nx + 48, cy + 56);
 
-        const warnEl = document.getElementById("warnBox");
-        if (frozen && depleted) {{
-          warnEl.style.display = "block";
-          warnEl.textContent = "❄️ VALVE FREEZE reached at t = " + D.t[D.freeze_idx].toFixed(1) + " s (< 230 K)  |  ⚠️ TANK DEPLETED at t = " + D.t[D.deplete_idx].toFixed(1) + " s";
-        }} else if (frozen) {{
-          warnEl.style.display = "block";
-          warnEl.textContent = "❄️ VALVE FREEZE WARNING: Tank temperature dropped below 230 K at t = " + D.t[D.freeze_idx].toFixed(1) + " s.";
-        }} else if (depleted) {{
-          warnEl.style.display = "block";
-          warnEl.textContent = "⚠️ PROPELLANT DEPLETED: Tank reached minimum residual mass at t = " + D.t[D.deplete_idx].toFixed(1) + " s.";
-        }} else {{
-          warnEl.style.display = "none";
-        }}
+  // 5. Exhaust Plume
+  if (F > 0.02) {{
+    const frac = Math.min(1.0, F / D.F_max);
+    const plen = 35 + frac * (W * 0.18);
+    const grad = sctx.createLinearGradient(nx + 95, cy, nx + 95 + plen, cy);
+    grad.addColorStop(0, D.use_heater ? "rgba(251, 146, 60, 0.85)" : "rgba(56, 189, 248, 0.85)");
+    grad.addColorStop(1, "rgba(56, 189, 248, 0.0)");
+    sctx.fillStyle = grad;
+    sctx.beginPath();
+    sctx.moveTo(nx + 95, cy - 38);
+    sctx.lineTo(nx + 95 + plen, cy - 10 * frac);
+    sctx.lineTo(nx + 95 + plen, cy + 10 * frac);
+    sctx.lineTo(nx + 95, cy + 38);
+    sctx.closePath();
+    sctx.fill();
+  }}
+  sctx.textAlign = "left";
+}}
 
-        const col = frozen ? "#ef4444" : "#38bdf8";
-        document.getElementById("tankShell").setAttribute("stroke", col);
-        document.getElementById("tankFill").setAttribute("fill", col);
-        document.getElementById("tankFill").setAttribute("width", (1.71 * fillPct).toFixed(1));
-        document.getElementById("tankTitle").textContent = "{gas_name} (" + fillPct.toFixed(0) + "%)";
-        document.getElementById("tankSub").textContent = P.toFixed(1) + " MPa | " + T.toFixed(0) + " K";
-        document.getElementById("nozzleTxt").textContent = "F = " + F.toFixed(2) + " N";
-        document.getElementById("plume").setAttribute("opacity", playing && idx < D.t.length - 1 ? "0.65" : "0");
+// --- Live Mini-Plot Engine ---
+function drawLinePlot(canvasId, seriesList, idx, opts = {{}}) {{
+  const c = document.getElementById(canvasId);
+  const ctx = c.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W * dpr || c.height !== H * dpr) {{
+    c.width = W * dpr; c.height = H * dpr;
+  }}
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
 
-        // Canvas Graph
-        const key = document.getElementById("selMetric").value;
-        const arr = D[key];
-        const color = META[key].color;
-        const pad = {{ l: 64, r: 24, t: 28, b: 36 }};
-        const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const padL = 36, padR = 10, padT = 8, padB = 18;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const n = D.t.length;
+  const tMax = Math.max(D.t[n - 1], 1e-3);
 
-        ctx.clearRect(0, 0, W, H);
-        const yMin = Math.min(0, ...arr);
-        const yMax = Math.max(...arr) * 1.12 || 1;
-        const xMap = x => pad.l + (x / tMax) * pw;
-        const yMap = y => pad.t + ph - ((y - yMin) / (yMax - yMin)) * ph;
+  // Grid
+  ctx.strokeStyle = "#1e293b";
+  ctx.lineWidth = 1;
+  for (let g = 0; g <= 3; g++) {{
+    const y = padT + (ph * g) / 3;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+  }}
 
-        ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1;
-        ctx.fillStyle = "#94a3b8"; ctx.font = "12px system-ui";
-        for (let g = 0; g <= 4; g++) {{
-          const yv = yMin + (g / 4) * (yMax - yMin);
-          const yp = yMap(yv);
-          ctx.beginPath(); ctx.moveTo(pad.l, yp); ctx.lineTo(W - pad.r, yp); ctx.stroke();
-          ctx.fillText(yv.toFixed(1), 8, yp + 4);
-        }}
-        for (let g = 0; g <= 5; g++) {{
-          const xv = (g / 5) * tMax;
-          const xp = xMap(xv);
-          ctx.beginPath(); ctx.moveTo(xp, pad.t); ctx.lineTo(xp, H - pad.b); ctx.stroke();
-          ctx.fillText(xv.toFixed(0) + "s", xp - 10, H - 12);
-        }}
+  seriesList.forEach((s, si) => {{
+    const vals = s.data;
+    let ymin = s.ymin !== undefined ? s.ymin : Math.min(...vals);
+    let ymax = s.ymax !== undefined ? s.ymax : Math.max(...vals);
+    if (Math.abs(ymax - ymin) < 1e-6) {{ ymin -= 1; ymax += 1; }}
+    const pad = (ymax - ymin) * 0.08;
+    if (s.ymin === undefined) ymin -= pad;
+    if (s.ymax === undefined) ymax += pad;
 
-        if (key === "T" && 230 >= yMin && 230 <= yMax) {{
-          const yf = yMap(230);
-          ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = "rgba(239,68,68,0.6)"; ctx.lineWidth = 1.4;
-          ctx.beginPath(); ctx.moveTo(pad.l, yf); ctx.lineTo(W - pad.r, yf); ctx.stroke();
-          ctx.fillStyle = "#fca5a5"; ctx.fillText("Freeze Limit (230 K)", pad.l + 8, yf - 6);
-          ctx.restore();
-        }}
+    const toX = k => padL + (D.t[k] / tMax) * pw;
+    const toY = v => padT + ph - ((v - ymin) / (ymax - ymin)) * ph;
 
-        ctx.strokeStyle = color; ctx.lineWidth = 3;
-        ctx.beginPath();
-        for (let i = 0; i <= idx; i++) {{
-          const xp = xMap(D.t[i]), yp = yMap(arr[i]);
-          if (i === 0) ctx.moveTo(xp, yp); else ctx.lineTo(xp, yp);
-        }}
-        ctx.stroke();
+    // Y labels for primary series
+    if (si === 0) {{
+      ctx.fillStyle = "#64748b";
+      ctx.font = "10px monospace";
+      ctx.textAlign = "right";
+      ctx.fillText(ymax.toFixed(s.dec ?? 1), padL - 4, padT + 8);
+      ctx.fillText(((ymax + ymin)/2).toFixed(s.dec ?? 1), padL - 4, padT + ph/2 + 3);
+      ctx.fillText(ymin.toFixed(s.dec ?? 1), padL - 4, padT + ph);
+      ctx.textAlign = "left";
+      ctx.fillText("0s", padL, H - 4);
+      ctx.textAlign = "right";
+      ctx.fillText(`${{tMax.toFixed(0)}}s`, W - padR, H - 4);
+    }}
 
-        // Annotate Failure Conditions once reached
-        if (frozen) {{
-          drawAnnotation(xMap, yMap, D.freeze_idx, arr, "❄ VALVE FREEZE (" + D.t[D.freeze_idx].toFixed(1) + "s)", "#ef4444", pad, W, H);
-        }}
-        if (depleted) {{
-          drawAnnotation(xMap, yMap, D.deplete_idx, arr, "⚠ TANK DEPLETED (" + D.t[D.deplete_idx].toFixed(1) + "s)", "#facc15", pad, W, H);
-        }}
+    // Threshold line
+    if (s.thresh !== undefined && s.thresh >= ymin && s.thresh <= ymax) {{
+      const ty = toY(s.thresh);
+      ctx.save();
+      ctx.strokeStyle = "#ef4444";
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(padL, ty); ctx.lineTo(W - padR, ty); ctx.stroke();
+      ctx.restore();
+    }}
 
-        const cx = xMap(D.t[idx]), cy = yMap(arr[idx]);
-        ctx.fillStyle = "#ffffff"; ctx.strokeStyle = color; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(cx, cy, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // Ghost full-run curve
+    ctx.save();
+    ctx.strokeStyle = s.color;
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = 1.4;
+    if (s.dash) ctx.setLineDash(s.dash);
+    ctx.beginPath();
+    for (let k = 0; k < n; k++) {{
+      const x = toX(k), y = toY(vals[k]);
+      if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }}
+    ctx.stroke();
+    ctx.restore();
 
-        ctx.fillStyle = "#f8fafc"; ctx.font = "bold 14px system-ui";
-        ctx.fillText("Live Telemetry — " + META[key].label, pad.l, 18);
-      }}
+    // Live drawn curve up to idx
+    ctx.save();
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 2.2;
+    if (s.dash) ctx.setLineDash(s.dash);
+    ctx.beginPath();
+    for (let k = 0; k <= idx; k++) {{
+      const x = toX(k), y = toY(vals[k]);
+      if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }}
+    ctx.stroke();
+    ctx.restore();
 
-      function loop(ts) {{
-        if (!playing) {{ lastTs = null; return; }}
-        if (lastTs !== null) {{
-          const dtReal = (ts - lastTs) / 1000;
-          const speed = parseFloat(document.getElementById("selSpeed").value);
-          simTime += dtReal * speed;
-          if (simTime >= tMax) {{ simTime = tMax; playing = false; }}
-        }}
-        lastTs = ts;
-        draw(getIndexForTime(simTime));
-        if (playing) requestAnimationFrame(loop);
-      }}
+    // Current point marker
+    const cx = toX(idx), cy = toY(vals[idx]);
+    ctx.fillStyle = s.color;
+    ctx.beginPath(); ctx.arc(cx, cy, 3.6, 0, Math.PI * 2); ctx.fill();
+  }});
+}}
 
-      document.getElementById("btnPlay").onclick = () => {{
-        if (simTime >= tMax) simTime = 0;
-        playing = true; lastTs = null;
-        requestAnimationFrame(loop);
-      }};
-      document.getElementById("btnPause").onclick = () => {{ playing = false; draw(getIndexForTime(simTime)); }};
-      document.getElementById("btnReset").onclick = () => {{ playing = false; simTime = 0; draw(0); }};
-      document.getElementById("selMetric").onchange = () => draw(getIndexForTime(simTime));
+function renderAll(idx) {{
+  drawSchematic(idx);
+  document.getElementById("tlabel").textContent = `t = ${{D.t[idx].toFixed(1)}} s`;
+  document.getElementById("v_P").textContent = `${{D.P[idx].toFixed(2)}} MPa`;
+  document.getElementById("v_T").textContent = `${{D.T[idx].toFixed(1)}} K`;
+  document.getElementById("v_F").textContent = `${{D.F[idx].toFixed(2)}} N`;
+  document.getElementById("v_dv").textContent = `${{D.dv[idx].toFixed(2)}} m/s`;
+  document.getElementById("v_eta").textContent = `${{D.eta_pct[idx].toFixed(1)}}%`;
+  document.getElementById("v_thr").textContent = `${{D.T_throat[idx].toFixed(0)}} K · ${{D.open_pct[idx].toFixed(0)}}%`;
 
-      draw(0);
-    </script>
-    """
+  drawLinePlot("c_P", [{{ data: D.P, color: "#38bdf8", ymin: 0, dec: 1 }}], idx);
+  drawLinePlot("c_T", [{{ data: D.T, color: "#f59e0b", thresh: D.T_valve_freeze, dec: 0 }}], idx);
+  drawLinePlot("c_F", [
+    {{ data: D.F_nom, color: "#64748b", ymin: 0, dash: [3,3], dec: 1 }},
+    {{ data: D.F, color: "#fb923c", ymin: 0, dec: 1 }},
+  ], idx);
+  drawLinePlot("c_dv", [{{ data: D.dv, color: "#22c55e", ymin: 0, dec: 1 }}], idx);
+  drawLinePlot("c_eta", [{{ data: D.eta_pct, color: "#a855f7", ymin: 45, ymax: 100, dec: 0 }}], idx);
+  drawLinePlot("c_thr", [
+    {{ data: D.T_throat, color: "#38bdf8", thresh: D.T_freeze, dec: 0 }},
+    {{ data: D.open_pct, color: "#4ade80", ymin: 0, ymax: 105, dash: [4,2], dec: 0 }},
+  ], idx);
+}}
+
+const scrubber = document.getElementById("scrubber");
+const playBtn = document.getElementById("playBtn");
+scrubber.max = D.t.length - 1;
+let frame = 0, playing = true, lastTick = 0;
+
+playBtn.onclick = () => {{
+  playing = !playing;
+  playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
+}};
+scrubber.oninput = () => {{
+  frame = parseInt(scrubber.value, 10);
+  renderAll(frame);
+}};
+
+renderAll(0);
+function loop(ts) {{
+  requestAnimationFrame(loop);
+  if (playing && ts - lastTick > 55) {{
+    frame = (frame + 1) % D.t.length;
+    scrubber.value = frame;
+    renderAll(frame);
+    lastTick = ts;
+  }}
+}}
+requestAnimationFrame(loop);
+window.addEventListener("resize", () => renderAll(frame));
+</script>
+</body>
+</html>
+"""

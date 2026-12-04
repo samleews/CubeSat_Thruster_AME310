@@ -315,13 +315,11 @@ if mode == "Free-Play Mode":
             use_heater=use_heater,
             Q_heater=Q_heater,
             burn_duration=burn_duration,
+            T_freeze=215.0,
+            T_valve_freeze=230.0,
         )
-        components.html(html_player, height=665)
-        st.plotly_chart(
-            plot_nozzle_efficiency_tracker(res),
-            use_container_width=True,
-            key="eta_tracker_2d",
-        )
+        components.html(html_player, height=740)
+
     with tab_3d:
         html_3d = render_cubesat_3d(
             res=res,
@@ -330,21 +328,9 @@ if mode == "Free-Play Mode":
             use_heater=use_heater,
             Q_heater=Q_heater,
             T_freeze=215.0,
+            T_valve_freeze=230.0,
         )
-        components.html(html_3d, height=555)
-        st.plotly_chart(
-            plot_nozzle_efficiency_tracker(res),
-            use_container_width=True,
-            key="eta_tracker_3d",
-        )
-        st.plotly_chart(
-            plot_transient_dashboard(res),
-            use_container_width=True,
-            key="transient_dash_3d",
-        )
-        components.html(html_3d, height=555)
-        st.plotly_chart(plot_nozzle_efficiency_tracker(res), use_container_width=True)
-        st.plotly_chart(plot_transient_dashboard(res), use_container_width=True)
+        components.html(html_3d, height=920)
 
 # ==========================================
 # 2. MISSION MODE (INTERACTIVE TWO-STAGE HOHMANN)
