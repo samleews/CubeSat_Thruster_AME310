@@ -4,6 +4,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 from thermo_engine.fluid_props import get_propellant
+from thermo_engine.freezing import apply_post_freeze_telemetry
 from thermo_engine.hohmann import compute_hohmann_targets
 from thermo_engine.tank_transient import simulate_freeplay_blowdown, simulate_hohmann_mission
 
@@ -16,7 +17,7 @@ plt.rcParams.update({
     "font.size": 10.5,
     "axes.labelsize": 11,
     "axes.linewidth": 0.8,
-    "axes.grid": True,
+    "axes.grid": False,
     "grid.color": "#cccccc",
     "grid.linestyle": "-",
     "grid.linewidth": 0.6,
@@ -34,6 +35,7 @@ plt.rcParams.update({
 })
 
 COLORS = ["#003f5c", "#bc5090", "#ef5675", "#ff764a", "#ffa600"]
+COLORS_6 = ["#003f5c", "#58508d", "#bc5090", "#ef5675", "#ff764a", "#ffa600"]
 ANNOTATION_BOX = dict(boxstyle="square,pad=0.35", facecolor="white", edgecolor="#333333", linewidth=0.8)
 
 # Baseline Reference Parameters
@@ -63,7 +65,7 @@ powers = [0.0, 25.0, 50.0, 75.0, 100.0]
 rows_s1 = []
 
 fig1, ax1 = plt.subplots(figsize=(7.2, 4.4))
-axins = ax1.inset_axes([0.46, 0.14, 0.48, 0.46])  # [x0, y0, width, height] in axes fraction
+axins = ax1.inset_axes([0.46, 0.14, 0.48, 0.46])
 
 for i, q in enumerate(powers):
     res = simulate_freeplay_blowdown(
@@ -91,13 +93,10 @@ ax1.legend(
     loc="lower center", bbox_to_anchor=(0.5, 1.02),
     ncol=5, columnspacing=0.9, handlelength=1.4, fontsize=8.8
 )
-
-# Configure zoomed inset
 axins.set_xlim(55, 90)
 axins.set_ylim(42.5, 44.8)
 axins.tick_params(labelsize=8.5)
-axins.grid(True, color="#cccccc", linewidth=0.5)
-
+axins.grid(False, color="#cccccc", linewidth=0.5)
 save_fig(fig1, "study1_heater_sweep")
 
 
@@ -125,7 +124,8 @@ for sp_key, sp_lbl, col in species:
         "Peak Isp [s]": round(float(res["isp"].max()), 1),
         "Min Temp [K]": round(float(res["T"].min()), 1),
     })
-    ax2.plot(res["t"], res["isp"], color=col, linewidth=1.8, label=sp_lbl)
+    mask = res["isp"] > 0.1
+    ax2.plot(res["t"][mask], res["isp"][mask], color=col, linewidth=1.8, label=sp_lbl)
 
 print(pd.DataFrame(rows_s2).to_string(index=False))
 ax2.set_xlabel(r"Burn Time, $t$ [s]")
@@ -243,13 +243,9 @@ for i, q_w in enumerate(wall_heats):
     ax5.plot(res_h["t"] / 60.0, res_h["T"], color=COLORS[i], linewidth=1.8, label=rf"$\dot{{Q}}_{{\mathrm{{wall}}}} = {q_w:.0f}$ W")
 
 print(pd.DataFrame(rows_s5).to_string(index=False))
-
-# Subtle coast-phase shading & boundaries
 ax5.axvspan(t1_min, t2_min, color="#f0f4f8", alpha=0.65, zorder=0)
 ax5.axvline(t1_min, color="#555555", linestyle=":", linewidth=1.0, zorder=2)
 ax5.axvline(t2_min, color="#555555", linestyle=":", linewidth=1.0, zorder=2)
-
-# Freeze limit line + non-overlapping label
 ax5.axhline(230.0, color="#d62728", linestyle="--", linewidth=1.2, zorder=2)
 ax5.text(
     t2_min * 0.96, 224.0, r"Valve Freeze Limit ($T = 230$ K)",
@@ -257,13 +253,10 @@ ax5.text(
     bbox=dict(boxstyle="square,pad=0.25", facecolor="white", edgecolor="#d62728", linewidth=0.8),
     zorder=5,
 )
-
-# Coast Phase label placed cleanly near top-center of coast window
 ax5.text(
     (t1_min + t2_min) * 0.5, 294.0, "Coast Phase (Valve Closed, Thermal Recovery)",
     ha="center", va="top", fontsize=9.2, bbox=ANNOTATION_BOX, zorder=5,
 )
-
 ax5.set_xlabel(r"Mission Time, $t$ [min]")
 ax5.set_ylabel(r"Tank Temperature, $T(t)$ [K]")
 ax5.set_xlim(0, t2_min * 1.04)
@@ -273,3 +266,73 @@ ax5.legend(
     ncol=5, columnspacing=0.9, handlelength=1.4, fontsize=8.8
 )
 save_fig(fig5, "study5_coast_thermal_recovery")
+
+
+# ==============================================================================
+# STUDY 6: Nozzle Throat Freezing, Efficiency Loss & Mitigation — Report Figure 7
+# ==============================================================================
+print("\n=== STUDY 6: NOZZLE THROAT FREEZING & EFFICIENCY DEGRADATION (N2, 25s Burn) ===")
+cases_s6 = [
+    ("Unreg (0 W)", False, 5.0e6, False, 0.0, COLORS_6[0], "-"),
+    ("Unreg + 100 W", False, 5.0e6, True, 100.0, COLORS_6[1], "--"),
+    ("Reg 8 MPa (0 W)", True, 8.0e6, False, 0.0, COLORS_6[2], "-"),
+    ("Reg 5 MPa (0 W)", True, 5.0e6, False, 0.0, COLORS_6[3], "-."),
+    ("Reg 3 MPa (0 W)", True, 3.0e6, False, 0.0, COLORS_6[4], "-"),
+    ("Reg 3 MPa + 60 W", True, 3.0e6, True, 60.0, COLORS_6[5], "-"),
+]
+rows_s6 = []
+
+fig6, (ax6a, ax6b) = plt.subplots(1, 2, figsize=(8.8, 4.1), sharex=True)
+for lbl, use_reg, p_reg, use_h, q_h, col, ls in cases_s6:
+    res = simulate_freeplay_blowdown(
+        gas=gas_n2, V_tank=V_TANK, P_init=P_INIT, T_init=T_INIT, m_dry=M_DRY,
+        A_throat=A_THROAT, area_ratio=AREA_RATIO, burn_duration=25.0,
+        eta_nozzle=ETA_N, use_heater=use_h, Q_heater=q_h, Q_tank_wall=2.0,
+        use_regulator=use_reg, P_reg_set=p_reg, n_frames=200,
+    )
+    res = apply_post_freeze_telemetry(
+        res, gas_n2.gamma, gas_n2.cp, Q_heater=(q_h if use_h else 0.0),
+        eta_nozzle=ETA_N, T_freeze=215.0,
+    )
+    freeze_idx = np.where(res["T_throat"] < 215.0)[0]
+    t_onset = round(float(res["t"][freeze_idx[0]]), 1) if len(freeze_idx) > 0 else "None"
+    rows_s6.append({
+        "Configuration": lbl,
+        "Freeze Onset [s]": t_onset,
+        "Min T* [K]": round(float(res["T_throat"].min()), 1),
+        "Final Open [%]": round(100.0 * float(res["throat_open_frac"][-1]), 1),
+        "Min eta_N [%]": round(100.0 * float(res["eta_eff"].min()), 1),
+        "Final dv [m/s]": round(float(res["dv"][-1]), 2),
+    })
+    ax6a.plot(res["t"], res["T_throat"], color=col, linestyle=ls, linewidth=1.8, label=lbl)
+    ax6b.plot(res["t"], 100.0 * res["eta_eff"], color=col, linestyle=ls, linewidth=1.8, label=lbl)
+
+print(pd.DataFrame(rows_s6).to_string(index=False))
+
+ax6a.axhline(215.0, color="#d62728", linestyle="--", linewidth=1.2, zorder=2)
+ax6a.text(
+    12.5, 220.0, r"Frost Threshold ($T^* = 215$ K)",
+    color="#d62728", fontsize=8.8, ha="center", va="bottom",
+    bbox=dict(boxstyle="square,pad=0.22", facecolor="white", edgecolor="#d62728", linewidth=0.7),
+    zorder=5,
+)
+ax6a.set_xlabel(r"Burn Time, $t$ [s]")
+ax6a.set_ylabel(r"Throat Static Temp., $T^*(t)$ [K]")
+ax6a.set_xlim(0, 25)
+ax6a.set_ylim(115, 265)
+ax6a.set_title("(a) Throat Static Temperature", fontsize=10.5)
+
+ax6b.axhline(92.0, color="#555555", linestyle=":", linewidth=1.0, zorder=2)
+ax6b.set_xlabel(r"Burn Time, $t$ [s]")
+ax6b.set_ylabel(r"Effective Nozzle Efficiency, $\eta_{N,\mathrm{eff}}(t)$ [%]")
+ax6b.set_xlim(0, 25)
+ax6b.set_ylim(58, 96)
+ax6b.set_title(r"(b) Effective Nozzle Efficiency ($\eta_{N,0} = 92\%$)", fontsize=10.5)
+
+handles, labels = ax6a.get_legend_handles_labels()
+fig6.legend(
+    handles, labels, loc="lower center", bbox_to_anchor=(0.5, 1.01),
+    ncol=3, columnspacing=1.2, handlelength=1.8, fontsize=9.0
+)
+fig6.tight_layout()
+save_fig(fig6, "study6_nozzle_freezing_efficiency")
