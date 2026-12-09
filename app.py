@@ -156,16 +156,30 @@ def run_freeplay_cached(
 st.title("CubeSat Cold-Gas & Resistojet Thruster Virtual Lab")
 
 MODES = ["Free-Play Mode", "Mission Mode", "Comparison Mode", "Validation Audit"]
+if "active_mode" not in st.session_state:
+    st.session_state.active_mode = MODES[0]
+if "nav_mode" not in st.session_state:
+    st.session_state.nav_mode = st.session_state.active_mode
+
+def _sync_mode():
+    if st.session_state.nav_mode is None:
+        st.session_state.nav_mode = st.session_state.active_mode
+    else:
+        st.session_state.active_mode = st.session_state.nav_mode
+
 if hasattr(st, "segmented_control"):
-    selected = st.segmented_control(
-        "Navigation", MODES, default=st.session_state.active_mode, label_visibility="collapsed"
+    st.segmented_control(
+        "Navigation",
+        MODES,
+        key="nav_mode",
+        on_change=_sync_mode,
+        label_visibility="collapsed",
     )
-    if selected is not None:
-        st.session_state.active_mode = selected
     mode = st.session_state.active_mode
 else:
-    mode = st.radio("Navigation", MODES, horizontal=True, label_visibility="collapsed")
-    st.session_state.active_mode = mode
+    mode = st.radio(
+        "Navigation", MODES, horizontal=True, key="active_mode", label_visibility="collapsed"
+    )
 
 st.markdown("---")
 
