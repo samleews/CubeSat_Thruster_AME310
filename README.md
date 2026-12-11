@@ -13,11 +13,11 @@ An interactive 3D thermodynamics and orbital mechanics virtual laboratory built 
   * **Solenoid / Pressure Regulator Valve:** Machined manifold with live rotating pressure gauge needle, status LED, and ice crystal formation below the valve freeze threshold.
   * **Helical Resistojet Heater:** 6.5-turn 3D helical resistance coil wrapped around an alumina ceramic core inside a translucent quartz shroud, complete with ceramic feedthroughs, power bus leads, and wattage-scaled blackbody glow.
   * **Contoured Bell Nozzle & Exhaust Plume:** Ribbed bell nozzle with dynamic frost collar plugging and a multi-layered volumetric exhaust plume featuring Mach diamonds and streaming particles.
-  * **6 Synchronized Live Plots:** Tank Pressure $P(t)$, Tank Temperature $T(t)$, Thrust $F(t)$, Cumulative $\Delta v(t)$, Effective Nozzle Efficiency $\eta_N(t)$, and Throat Temperature $T^*(t)$ / Open Area %.
+  * **6 Synchronized Live Plots:** Tank Pressure *P*(*t*), Tank Temperature *T*(*t*), Thrust *F*(*t*), Cumulative Δ*v*(*t*), Effective Nozzle Efficiency η<sub>N</sub>(*t*), and Throat Temperature *T*\*(*t*) / Open Area %.
 * **Guided Component Walkthrough (`game/guided_tour.py`):** 6-step interactive lab tour with one-click **`⚡ Apply Step Setup`** buttons, collapsible control-volume equations, and a sidebar **`🔄 Reset to Defaults`** button.
 
 ### 2. Engineering Mission Mode (`game/missions.py`)
-* **4 Escalating Hohmann Transfer Missions** calibrated for **Nitrogen ($\text{N}_2$)**:
+* **4 Escalating Hohmann Transfer Missions** calibrated for **Nitrogen (N<sub>2</sub>)**:
   1. **Mission 1 — LEO Hohmann Orbit Raising** (`400 → 435 km`, baseline regulation & thrust cap).
   2. **Mission 2 — High-Altitude Hohmann (Power-Limited)** (`400 → 465 km`, mid-mission battery bus brownout capping Burn 2 heater at `20 W`).
   3. **Mission 3 — Rapid Burn Freeze Guard (Eclipse)** (`400 → 430 km`, unscheduled orbital eclipse dropping coast wall heating to `0.0 W` with a strict `245 K` seal margin).
@@ -28,18 +28,38 @@ An interactive 3D thermodynamics and orbital mechanics virtual laboratory built 
   * **3D Hohmann Orbital Transfer (`visuals/animations.py`):** Procedural rotating 3D Earth, starfield, atmospheric halo, eclipse shadow cone, orbital rings, and an orbiting mini-CubeSat with dynamic cold-gas/resistojet plume switching and high-contrast phase controls (`Burn 1`, `Coast`, `Burn 2`).
 
 ### 3. Comparison Mode & Validation Audit
-* **Side-by-Side Trade Studies:** Save any Free-Play run as **Case A** or **Case B** to compare $\Delta v$, propellant usage, minimum temperature, peak thrust, and $I_{sp}$ with interactive overlay plots.
-* **Quantitative Conservation & Second Law Audit (`thermo_engine/validation.py`):** Verifies First Law energy conservation (relative error $< 10^{-5}$) and Second Law entropy generation ($\dot{S}_{\text{gen}} \ge 0$) on the active simulation.
+* **Side-by-Side Trade Studies:** Save any Free-Play run as **Case A** or **Case B** to compare Δ*v*, propellant usage, minimum temperature, peak thrust, and *I*<sub>sp</sub> with interactive overlay plots.
+* **Quantitative Conservation & Second Law Audit (`thermo_engine/validation.py`):** Verifies First Law energy conservation (relative error < 10<sup>-5</sup>) and Second Law entropy generation (Ṡ<sub>gen</sub> ≥ 0) on the active simulation.
 
 ---
 
 ## Thermodynamic & Orbital Model Summary
 
-* **Variable-Mass Tank Blowdown:** Unsteady First Law control volume with ideal-gas state equation $P = mRT/V$ and ambient wall heating $\dot{Q}_{\text{wall}}$.
-* **Pressure Regulator:** Steady-flow adiabatic isenthalpic throttling ($h_{\text{in}} = h_{\text{out}}$) with positive entropy generation.
-* **Resistojet Heater:** Isobaric electrical heat addition $\dot{Q}_{\text{heater}} = \dot{m} c_p (T_{0,\text{noz}} - T_{\text{tank}})$.
-* **Choked Nozzle & Frost Plugging:** Supersonic expansion with transient throat ice buildup below $T_{\text{freeze}} = 215\text{ K}$ and coupled nozzle efficiency degradation $\eta_{N,\text{eff}}(t)$.
-* **Hohmann Transfer:** Two-impulse vis-viva orbital mechanics for $\Delta v_1$, $\Delta v_2$, and half-orbit coast duration $t_{\text{coast}} = \pi \sqrt{a_{\text{tx}}^3 / \mu_\oplus}$.
+* **Variable-Mass Tank Blowdown:** Unsteady First Law control volume with ideal-gas state equation and ambient wall heating:
+
+$$
+\frac{d(m u)}{dt} = \dot{Q}_{\text{wall}} - \dot{m} h_{\text{tank}}, \qquad P = \frac{m R T}{V}
+$$
+
+* **Pressure Regulator:** Steady-flow adiabatic isenthalpic throttling with positive entropy generation:
+
+$$
+h_{\text{in}} = h_{\text{out}}, \qquad \dot{S}_{\text{gen}} = \dot{m} R \ln\left(\frac{P_{\text{in}}}{P_{\text{out}}}\right) > 0
+$$
+
+* **Resistojet Heater:** Isobaric electrical heat addition upstream of the nozzle:
+
+$$
+\dot{Q}_{\text{heater}} = \dot{m} c_p \left(T_{0,\text{noz}} - T_{\text{tank}}\right)
+$$
+
+* **Choked Nozzle & Frost Plugging:** Supersonic expansion with transient throat ice buildup below *T*<sub>freeze</sub> = 215 K and coupled nozzle efficiency degradation η<sub>N,eff</sub>(*t*).
+
+* **Hohmann Transfer:** Two-impulse vis-viva orbital mechanics for Δ*v*<sub>1</sub>, Δ*v*<sub>2</sub>, and half-orbit coast duration:
+
+$$
+t_{\text{coast}} = \pi \sqrt{\frac{a_{\text{tx}}^3}{\mu_\oplus}}
+$$
 
 ---
 
