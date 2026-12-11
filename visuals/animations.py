@@ -9,6 +9,8 @@ def render_hohmann_3d(
     alt2_km: float = 550.0,
     min_temp_K: float = 230.0,
     show_eclipse: bool = False,
+    Q_heater_b1: float = 0.0,
+    Q_heater_b2: float | None = None,
 ) -> str:
     """Return a self-contained Three.js 3D Earth & Hohmann Orbital Transfer animation
     matching the visual quality and dark-mode HUD of the 3D Thermal CubeSat."""
@@ -88,6 +90,8 @@ def render_hohmann_3d(
         "dv_total": float(targets.get("dv_total_m_s", dv[-1])),
         "min_temp_K": float(min_temp_K),
         "show_eclipse": bool(show_eclipse),
+        "Q_heater_b1": float(Q_heater_b1),
+        "Q_heater_b2": float(Q_heater_b1 if Q_heater_b2 is None else Q_heater_b2),
         "i_b1": 0,
         "i_coast": int(len(s_b1)) if len(s_c) > 0 else 0,
         "i_b2": int(len(s_b1) + len(s_c)) if len(s_b2) > 0 else max(len(idx) - 1, 0),
@@ -168,6 +172,7 @@ def render_hohmann_3d(
       <div id="h_dv">Cum. Δv  = 0.00 / {targets.get("dv_total_m_s", 0.0):.1f} m/s</div>
       <div id="h_f">Thrust   = 0.00 N</div>
       <div id="h_t">T_tank   = 295.0 K</div>
+      <div id="h_htr">Heater   = OFF</div>
       <div id="badge" class="b-burn">🔥 BURN 1 (PERIGEE)</div>
     </div>
     <div id="legend">
@@ -353,17 +358,13 @@ plumeGroup.position.x = -0.15;
 satGroup.add(plumeGroup);
 const pOuterGeo = new THREE.ConeGeometry(0.11, 0.72, 18, 1, true);
 pOuterGeo.translate(0, -0.36, 0);
-const pOuter = new THREE.Mesh(
-  pOuterGeo,
-  new THREE.MeshBasicMaterial({{ color: 0xf97316, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }})
-);
+const pOuterMat = new THREE.MeshBasicMaterial({{ color: 0x38bdf8, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }});
+const pOuter = new THREE.Mesh(pOuterGeo, pOuterMat);
 pOuter.rotation.z = -Math.PI / 2; plumeGroup.add(pOuter);
 const pCoreGeo = new THREE.ConeGeometry(0.055, 0.45, 14, 1, true);
 pCoreGeo.translate(0, -0.225, 0);
-const pCore = new THREE.Mesh(
-  pCoreGeo,
-  new THREE.MeshBasicMaterial({{ color: 0xfef08a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }})
-);
+const pCoreMat = new THREE.MeshBasicMaterial({{ color: 0xe0f2fe, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }});
+const pCore = new THREE.Mesh(pCoreGeo, pCoreMat);
 pCore.rotation.z = -Math.PI / 2; plumeGroup.add(pCore);
 
 // --- Orbit Camera ---
@@ -429,10 +430,14 @@ function applyFrame(i) {{
   const Fk = DATA.F[i];
   const Tt = DATA.T_tank[i];
   const burning = (ph !== "coast") && (Fk > 0.02);
+  const qHtr = (ph === "burn2") ? DATA.Q_heater_b2 : DATA.Q_heater_b1;
+  const htrOn = burning && (qHtr > 0.0);
   plumeGroup.visible = burning;
   if (burning) {{
     const s = 0.55 + 0.85 * Math.min(1.0, Fk / DATA.F_max);
     plumeGroup.scale.set(s, s, s);
+    pOuterMat.color.setHex(htrOn ? 0xf97316 : 0x38bdf8);
+    pCoreMat.color.setHex(htrOn ? 0xfef08a : 0xe0f2fe);
   }}
 
   document.getElementById("h_time").textContent = `t        = ${{DATA.t[i].toFixed(1)}} s`;
@@ -440,6 +445,7 @@ function applyFrame(i) {{
   document.getElementById("h_dv").textContent   = `Cum. Δv  = ${{DATA.dv[i].toFixed(2)}} / ${{DATA.dv_total.toFixed(1)}} m/s`;
   document.getElementById("h_f").textContent    = `Thrust   = ${{Fk.toFixed(2)}} N`;
   document.getElementById("h_t").textContent    = `T_tank   = ${{Tt.toFixed(1)}} K`;
+  document.getElementById("h_htr").textContent  = ph === "coast" ? "Heater   = STANDBY" : (qHtr > 0 ? `Heater   = ${{qHtr.toFixed(0)}} W ON` : "Heater   = OFF");
 
   const badge = document.getElementById("badge");
   if (Tt < DATA.min_temp_K) {{

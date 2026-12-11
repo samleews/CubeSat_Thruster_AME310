@@ -717,6 +717,8 @@ elif mode == "Mission Mode":
                 alt2_km=m_cfg["alt2_km"],
                 min_temp_K=c_req["min_T_K"],
                 show_eclipse=show_eclipse,
+                Q_heater_b1=float(m_s1["Q_heater_b1"]),
+                Q_heater_b2=float(m_s1.get("Q_heater_b2", m_s1["Q_heater_b1"])),
             )
             st.iframe(html_orb, height=640)
 
