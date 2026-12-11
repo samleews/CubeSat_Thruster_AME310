@@ -25,6 +25,15 @@ st.markdown(
       .block-container { padding-top: 1.2rem; padding-bottom: 1rem; }
       h1 { font-size: 1.8rem !important; margin-bottom: 0.1rem !important; }
       div[data-testid="stSidebar"] .stButton button { font-size: 0.82rem; padding: 0.3rem 0.5rem; }
+      .stepper {
+        display: flex; align-items: center; gap: 10px;
+        background: #0f172a; border: 1px solid #1e293b; border-radius: 8px;
+        padding: 10px 14px; margin-bottom: 12px; font-size: 0.88rem;
+      }
+      .step-item { padding: 4px 10px; border-radius: 6px; font-weight: 600; color: #64748b; }
+      .step-active { background: #1d4ed8; color: #ffffff; }
+      .step-done { background: rgba(34, 197, 94, 0.18); color: #4ade80; border: 1px solid #22c55e; }
+      .step-arrow { color: #475569; font-weight: 700; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -34,6 +43,8 @@ st.markdown(
 DEFAULTS = {
     "active_mode": "Free-Play Mode",
     "nav_mode": "Free-Play Mode",
+    "seen_welcome": False,
+    "guided_on": True,
     "tour_step": 0,
     "case_a": None,
     "case_b": None,
@@ -82,6 +93,66 @@ def apply_preset(preset_name: str):
         )
 
 
+def apply_step_setup(step_idx: int):
+    """One-click recommended configuration for each Guided Walkthrough step (Proposal B)."""
+    if step_idx == 0:
+        apply_preset("baseline")
+    elif step_idx == 1:
+        apply_preset("baseline")
+        st.session_state.update(use_regulator=True, P_reg_MPa=5.0)
+    elif step_idx == 2:
+        apply_preset("baseline")
+        st.session_state.update(use_heater=True, Q_heater=60.0)
+    elif step_idx == 3:
+        apply_preset("freeze")
+    elif step_idx == 4:
+        apply_preset("resistojet")
+    elif step_idx == 5:
+        st.session_state.active_mode = "Mission Mode"
+        st.session_state.nav_mode = "Mission Mode"
+
+
+# --- First-Visit Welcome Modal (Proposal C) ---
+if hasattr(st, "dialog"):
+    @st.dialog("Welcome to the CubeSat Propulsion Virtual Lab")
+    def show_welcome_dialog():
+        st.markdown(
+            "Explore transient cold-gas blowdown, resistojet heating, nozzle freezing, and "
+            "two-stage Hohmann orbital transfers in 3D. Choose how you want to start:"
+        )
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.markdown("#### 🧭 Guided Tour")
+            st.caption("6-step interactive walkthrough with one-click presets.")
+            if st.button("Start Tour", type="primary", width="stretch"):
+                st.session_state.seen_welcome = True
+                st.session_state.guided_on = True
+                st.session_state.tour_step = 0
+                st.session_state.active_mode = "Free-Play Mode"
+                st.session_state.nav_mode = "Free-Play Mode"
+                st.rerun()
+        with c2:
+            st.markdown("#### 🚀 Mission Mode")
+            st.caption("Fly 4 escalating Hohmann transfers with live telemetry.")
+            if st.button("Open Missions", width="stretch"):
+                st.session_state.seen_welcome = True
+                st.session_state.active_mode = "Mission Mode"
+                st.session_state.nav_mode = "Mission Mode"
+                st.rerun()
+        with c3:
+            st.markdown("#### 🧪 Free Sandbox")
+            st.caption("Jump straight into the 3D Thermal CubeSat and sliders.")
+            if st.button("Free-Play", width="stretch"):
+                st.session_state.seen_welcome = True
+                st.session_state.guided_on = False
+                st.session_state.active_mode = "Free-Play Mode"
+                st.session_state.nav_mode = "Free-Play Mode"
+                st.rerun()
+
+    if not st.session_state.seen_welcome:
+        show_welcome_dialog()
+
+
 def stitch_two_stage_mission(res1: dict, res2: dict) -> dict:
     """Combine Stage 1 (Burn 1 + Coast) and Stage 2 (Burn 2) into one continuous telemetry dict."""
     t_offset = float(res1["t"][-1])
@@ -91,7 +162,7 @@ def stitch_two_stage_mission(res1: dict, res2: dict) -> dict:
     for key in ["t", "P", "T", "m", "F", "isp", "dv", "mdot", "m_dot", "Q_in", "E_out", "phase"]:
         if key in res1 and key in res2:
             a1 = np.asarray(res1[key])
-            a2 = np.asarray(res2[key])[1:]  # avoid duplicating the junction point
+            a2 = np.asarray(res2[key])[1:]
             if key == "t":
                 a2 = a2 + t_offset
             elif key == "dv":
@@ -279,7 +350,7 @@ A_throat = np.pi * (d_throat_mm * 1e-3 / 2.0) ** 2
 
 
 # ==========================================
-# 1. FREE-PLAY MODE (3D Thermal CubeSat Only)
+# 1. FREE-PLAY MODE (3D Thermal CubeSat + Streamlined Walkthrough)
 # ==========================================
 if mode == "Free-Play Mode":
     res = run_freeplay_cached(
@@ -300,7 +371,7 @@ if mode == "Free-Play Mode":
     )
 
     top_l, top_r1, top_r2 = st.columns([2.4, 1.0, 1.0])
-    guided_on = top_l.toggle("🧭 Guided Component Walkthrough", value=True)
+    guided_on = top_l.toggle("🧭 Guided Component Walkthrough", key="guided_on")
 
     run_label = f"{gas.formula} | {P_init_MPa:.0f} MPa | {'Reg' if use_regulator else 'Blow'} | Q={Q_heater:.0f}W"
     if top_r1.button("💾 Save as Case A", width="stretch"):
@@ -326,8 +397,24 @@ if mode == "Free-Play Mode":
         completed = step["check"](cfg)
 
         with st.container(border=True):
-            h_col, nav_col = st.columns([3.5, 1.2])
+            h_col, act_col, nav_col = st.columns([3.0, 1.5, 1.1])
             h_col.markdown(f"#### {step['title']}")
+            if idx < 5:
+                act_col.button(
+                    "⚡ Apply Step Setup",
+                    type="primary",
+                    width="stretch",
+                    on_click=apply_step_setup,
+                    args=(idx,),
+                )
+            else:
+                act_col.button(
+                    "🚀 Go to Mission Mode",
+                    type="primary",
+                    width="stretch",
+                    on_click=apply_step_setup,
+                    args=(idx,),
+                )
             n1, n2 = nav_col.columns(2)
             if n1.button("◀ Prev", width="stretch", disabled=(idx == 0)):
                 st.session_state.tour_step -= 1
@@ -339,16 +426,17 @@ if mode == "Free-Play Mode":
             st.progress((idx + 1) / len(GUIDED_STEPS))
             st.markdown(step["summary"])
 
-            with st.expander(f"🔬 Component Deep Dive: {step['component_name']}", expanded=True):
+            if completed:
+                st.success(f"✅ **Setup Ready!** {step['live_metrics'](res, cfg)}")
+            else:
+                st.info(f"🎯 **Try This:** {step['prompt']}  *(or click **⚡ Apply Step Setup** above)*")
+
+            # Collapsed by default so the 3D CubeSat stays visible without scrolling
+            with st.expander(f"🔬 Component Deep Dive & Equations: {step['component_name']}", expanded=False):
                 st.caption(f"**Control Volume:** {step['cv_type']}")
                 st.latex(step["equation"])
                 st.markdown(step["physics"])
                 st.markdown(f"**Live State:** {step['live_metrics'](res, cfg)}")
-
-            if completed:
-                st.success(f"✅ **Setup Ready!** {step['prompt']}")
-            else:
-                st.info(f"🎯 **Try This:** {step['prompt']}\n\n*Hint: {step['hint']}*")
 
     html_3d = render_cubesat_3d(
         res=res,
@@ -362,36 +450,51 @@ if mode == "Free-Play Mode":
     st.iframe(html_3d, height=935)
 
 # ==========================================
-# 2. MISSION MODE (INTERACTIVE TWO-STAGE HOHMANN)
+# 2. MISSION MODE (PROPOSALS D, E, F)
 # ==========================================
 elif mode == "Mission Mode":
     targets = compute_hohmann_targets(m_cfg["alt1_km"], m_cfg["alt2_km"])
     c_req = m_cfg["constraints"]
 
-    st.info(
-        f"**Mission Briefing:** {m_cfg['briefing']}\n\n"
-        f"**Orbital Targets:** Burn 1 = `{targets['dv1_m_s']:.2f} m/s`  |  "
-        f"Coast = `{targets['t_coast_s']/60:.1f} min`  |  "
-        f"Burn 2 = `{targets['dv2_m_s']:.2f} m/s`  |  "
-        f"Total Δv = `{targets['dv_total_m_s']:.2f} m/s`\n\n"
-        f"**Required Pass Criteria:**\n"
-        f"- **Target Δv:** ≥ `{0.99 * targets['dv_total_m_s']:.2f} m/s`  |  "
-        f"**Valve Freeze Guard:** Min T ≥ `{c_req['min_T_K']:.0f} K`  |  "
-        f"**Propellant Reserve:** ≥ `{c_req['min_prop_margin_pct']:.0f}%`\n"
-        f"- **Peak Thrust Cap:** ≤ `{c_req['max_peak_thrust_N']:.0f} N`  |  "
-        f"**Total Burn Time:** ≤ `{c_req['max_burn_time_s']:.0f} s`  |  "
-        f"**Battery Budget:** ≤ `{c_req['max_battery_Wh']:.2f} Wh` (Heater ≤ `{c_req['max_heater_W']:.0f} W`)"
+    stage1_ready = (
+        st.session_state.stage1_res is not None
+        and st.session_state.stage1_meta is not None
+        and st.session_state.stage1_meta["mission_key"] == mission_key
     )
+    mission_done = (
+        st.session_state.mission_result is not None
+        and st.session_state.mission_result_key == mission_key
+    )
+
+    # Proposal D: Visual 3-Step Mission Stepper
+    s1_cls = "step-done" if stage1_ready else "step-active"
+    s2_cls = "step-done" if mission_done else ("step-active" if stage1_ready else "")
+    s3_cls = "step-active" if mission_done else ""
+    st.markdown(
+        f"""
+        <div class="stepper">
+          <span class="step-item {s1_cls}">① Configure &amp; Burn 1</span>
+          <span class="step-arrow">→</span>
+          <span class="step-item {s2_cls}">② Apogee Uplink &amp; Burn 2</span>
+          <span class="step-arrow">→</span>
+          <span class="step-item {s3_cls}">③ Mission Debrief &amp; 3D Replay</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Proposal D: Compact 4-Metric Target Strip + 1-line Briefing
+    st.caption(f"**Mission Briefing:** {m_cfg['briefing']}")
+    mc1, mc2, mc3, mc4 = st.columns(4)
+    mc1.metric("Target Total Δv", f"{targets['dv_total_m_s']:.1f} m/s", f"B1 {targets['dv1_m_s']:.1f} · B2 {targets['dv2_m_s']:.1f}")
+    mc2.metric("Valve Freeze Guard", f"≥ {c_req['min_T_K']:.0f} K", f"Reserve ≥ {c_req['min_prop_margin_pct']:.0f}%")
+    mc3.metric("Peak Thrust Cap", f"≤ {c_req['max_peak_thrust_N']:.0f} N", f"Burn ≤ {c_req['max_burn_time_s']:.0f} s")
+    mc4.metric("Battery / Heater Cap", f"≤ {c_req['max_battery_Wh']:.2f} Wh", f"Heater ≤ {c_req['max_heater_W']:.0f} W")
 
     with st.expander("📐 Orbital Mechanics Math: Hohmann Transfer Equations (Optional)", expanded=False):
         r1_km = 6371.0 + m_cfg["alt1_km"]
         r2_km = 6371.0 + m_cfg["alt2_km"]
         a_tx_km = 0.5 * (r1_km + r2_km)
-
-        st.caption(
-            "Orbital mechanics background for how the mission Δv and coast time targets are computed "
-            "(optional — not required for the thermodynamic control-volume analysis)."
-        )
 
         st.markdown("**1. Transfer Orbit Semi-Major Axis ($a_{\\text{tx}}$) & Vis-Viva Equation**")
         st.latex(r"a_{\text{tx}} = \frac{r_1 + r_2}{2}, \qquad v = \sqrt{\mu \left(\frac{2}{r} - \frac{1}{a}\right)}")
@@ -401,80 +504,75 @@ elif mode == "Mission Mode":
             f"$a_{{\\text{{tx}}}} = {a_tx_km:.1f}\\text{{ km}}$, with $\\mu_\\oplus = 3.986 \\times 10^{{14}}\\text{{ m}}^3/\\text{{s}}^2$."
         )
 
-        st.markdown("**2. Burn 1 (Perigee Injection) & Burn 2 (Apogee Circularization) $\\Delta v$**")
+        st.markdown("**2. Burn 1 & Burn 2 $\\Delta v$ and Half-Orbit Coast Time**")
         st.latex(
-            r"\Delta v_1 = \sqrt{\frac{\mu}{r_1}}\left(\sqrt{\frac{2 r_2}{r_1 + r_2}} - 1\right), \qquad "
-            r"\Delta v_2 = \sqrt{\frac{\mu}{r_2}}\left(1 - \sqrt{\frac{2 r_1}{r_1 + r_2}}\right)"
+            r"\Delta v_1 = \sqrt{\frac{\mu}{r_1}}\left(\sqrt{\frac{2 r_2}{r_1 + r_2}} - 1\right), \quad "
+            r"\Delta v_2 = \sqrt{\frac{\mu}{r_2}}\left(1 - \sqrt{\frac{2 r_1}{r_1 + r_2}}\right), \quad "
+            r"t_{\text{coast}} = \pi \sqrt{\frac{a_{\text{tx}}^3}{\mu}}"
         )
-        st.markdown(
-            f"**Live Mission Targets:** $\\Delta v_1 = {targets['dv1_m_s']:.2f}\\text{{ m/s}}$, "
-            f"$\\Delta v_2 = {targets['dv2_m_s']:.2f}\\text{{ m/s}}$, "
-            f"$\\Delta v_{{\\text{{total}}}} = {targets['dv_total_m_s']:.2f}\\text{{ m/s}}$."
-        )
-
-        st.markdown("**3. Half-Orbit Coast Time ($t_{\\text{coast}}$)**")
-        st.latex(r"t_{\text{coast}} = \pi \sqrt{\frac{a_{\text{tx}}^3}{\mu}}")
         st.markdown(
             f"**Live Coast Duration:** $t_{{\\text{{coast}}}} = {targets['t_coast_s']:.0f}\\text{{ s}}$ "
-            f"(${targets['t_coast_s'] / 60.0:.1f}\\text{{ min}}$) — during this closed-valve coast, "
-            f"the tank warms via $\\dot{{Q}}_{{\\text{{wall}}}}$ and any frosted nozzle throat thaws."
+            f"(${targets['t_coast_s'] / 60.0:.1f}\\text{{ min}}$)."
         )
 
-        st.markdown("**4. Link to Thruster Thermodynamics (Rocket Equation)**")
-        st.latex(r"\Delta v = \int_{t_0}^{t_f} \frac{F(t)}{m_{\text{dry}} + m_{\text{prop}}(t)}\,dt \;\approx\; I_{\text{sp,avg}}\, g_0 \ln\!\left(\frac{m_0}{m_f}\right)")
-
-    b1_col, b1_msg = st.columns([1.4, 2.6])
-    with b1_col:
-        fire_b1 = st.button("🚀 Step 1: Execute Burn 1 & Coast", type="primary", width="stretch")
-
-    if fire_b1:
-        coast_q_wall = m_cfg["anomaly"]["coast_Q_wall_W"] if m_cfg["anomaly"] else m_cfg["Q_tank_wall"]
-        with st.spinner("Firing Burn 1 and coasting to apogee..."):
-            res1 = simulate_hohmann_mission(
-                gas=gas,
-                V_tank=m_cfg["V_tank_L"] * 1e-3,
-                P_init=m_cfg["P_init_MPa"] * 1e6,
-                T_init=m_cfg["T_init_K"],
-                m_dry=m_cfg["m_dry"],
-                A_throat=A_throat,
-                area_ratio=area_ratio,
-                dv1_target=targets["dv1_m_s"],
-                dv2_target=0.0,
-                t_coast=targets["t_coast_s"],
-                eta_nozzle=m_cfg["eta_nozzle"],
-                Q_heater=Q_heater,
-                Q_tank_wall=coast_q_wall,
-                regulated=use_regulator,
-                P_reg_set=P_reg_MPa * 1e6,
-            )
-            st.session_state.stage1_res = res1
-            st.session_state.stage1_meta = {
-                "mission_key": mission_key,
-                "gas_key": gas_key,
-                "d_throat_mm": d_throat_mm,
-                "area_ratio": area_ratio,
-                "Q_heater_b1": Q_heater,
-                "use_reg_b1": use_regulator,
-                "P_reg_b1": P_reg_MPa,
-                "coast_q_wall": coast_q_wall,
-            }
-
-    stage1_ready = (
-        st.session_state.stage1_res is not None
-        and st.session_state.stage1_meta is not None
-        and st.session_state.stage1_meta["mission_key"] == mission_key
+    # Proposal F: Auto-collapse Command Uplink once Burn 2 completes so Results & 3D Replay jump to top
+    uplink_label = (
+        "⚙️ Mission Setup & Command Uplink (Completed — Click to Re-Fly)"
+        if mission_done
+        else "🚀 Mission Command Uplink (Steps 1 & 2)"
     )
+    with st.expander(uplink_label, expanded=(not mission_done)):
+        # Proposal E: Live Pre-Flight Check Strip next to Burn 1 button
+        reg_str = f"ON ({P_reg_MPa:.1f} MPa)" if use_regulator else "OFF"
+        htr_str = f"ON ({Q_heater:.0f} W)" if use_heater else "OFF"
+        b1_col, b1_info = st.columns([1.4, 2.6])
+        with b1_col:
+            fire_b1 = st.button("🚀 Step 1: Execute Burn 1 & Coast", type="primary", width="stretch")
+        with b1_info:
+            st.info(
+                f"**Pre-Flight Setup:** `{gas.formula}` | $d^*$ = `{d_throat_mm:.1f} mm` | "
+                f"Regulator: `{reg_str}` | Heater: `{htr_str}`"
+            )
 
-    with b1_msg:
-        if not stage1_ready:
-            st.warning("Configure your thruster in the sidebar, then click **Step 1: Execute Burn 1 & Coast**.")
-        else:
-            st.success("Burn 1 & Coast complete! Review post-coast telemetry below and command Burn 2.")
+        if fire_b1:
+            coast_q_wall = m_cfg["anomaly"]["coast_Q_wall_W"] if m_cfg["anomaly"] else m_cfg["Q_tank_wall"]
+            with st.spinner("Firing Burn 1 and coasting to apogee..."):
+                res1 = simulate_hohmann_mission(
+                    gas=gas,
+                    V_tank=m_cfg["V_tank_L"] * 1e-3,
+                    P_init=m_cfg["P_init_MPa"] * 1e6,
+                    T_init=m_cfg["T_init_K"],
+                    m_dry=m_cfg["m_dry"],
+                    A_throat=A_throat,
+                    area_ratio=area_ratio,
+                    dv1_target=targets["dv1_m_s"],
+                    dv2_target=0.0,
+                    t_coast=targets["t_coast_s"],
+                    eta_nozzle=m_cfg["eta_nozzle"],
+                    Q_heater=Q_heater,
+                    Q_tank_wall=coast_q_wall,
+                    regulated=use_regulator,
+                    P_reg_set=P_reg_MPa * 1e6,
+                )
+                st.session_state.stage1_res = res1
+                st.session_state.stage1_meta = {
+                    "mission_key": mission_key,
+                    "gas_key": gas_key,
+                    "d_throat_mm": d_throat_mm,
+                    "area_ratio": area_ratio,
+                    "Q_heater_b1": Q_heater,
+                    "use_reg_b1": use_regulator,
+                    "P_reg_b1": P_reg_MPa,
+                    "coast_q_wall": coast_q_wall,
+                }
+                st.session_state.mission_result = None
+                st.session_state.mission_eval = None
+                st.rerun()
 
-    if stage1_ready:
-        r1 = st.session_state.stage1_res
-        s1m = st.session_state.stage1_meta
-        with st.container(border=True):
+        if stage1_ready:
+            r1 = st.session_state.stage1_res
+            s1m = st.session_state.stage1_meta
+            st.markdown("---")
             st.markdown("#### 🛰️ Apogee Coast Telemetry & Burn 2 Command Uplink")
             t1, t2, t3, t4 = st.columns(4)
             t1.metric("Post-Coast Pressure", f"{r1['P'][-1]/1e6:.2f} MPa")
@@ -557,17 +655,38 @@ elif mode == "Mission Mode":
                         "Score": ev["score"],
                         "Result": "PASS" if ev["passed_all"] else "FAIL",
                     })
+                    st.rerun()
 
-    if st.session_state.mission_result is not None and st.session_state.mission_result_key == mission_key:
+    # Proposal F: Immediate Pass/Fail Banner + 3D/Orbital Replay at top after Burn 2
+    if mission_done:
         res_m = st.session_state.mission_result
         ev = st.session_state.mission_eval
+
+        res_banner, refly_col = st.columns([4.2, 1.0])
+        with res_banner:
+            if ev["passed_all"]:
+                st.success(f"🏆 **MISSION ACCOMPLISHED!** Engineering Score: **{ev['score']} / 100**")
+            else:
+                st.error(f"❌ **MISSION FAILED** — Review diagnostics below, adjust your design, and re-fly. (Score: {ev['score']} / 100)")
+        with refly_col:
+            if st.button("🔄 Re-Fly Mission", width="stretch"):
+                st.session_state.stage1_res = None
+                st.session_state.stage1_meta = None
+                st.session_state.mission_result = None
+                st.session_state.mission_eval = None
+                st.rerun()
+
+        if (not ev["passed_all"]) and ev["diagnostics"]:
+            with st.expander("🩺 Live Thermodynamic Failure Diagnostics", expanded=True):
+                for diag in ev["diagnostics"]:
+                    st.markdown(f"- {diag}")
 
         st.subheader("Mission Playback & Live Thermal Diagnostics")
         show_eclipse = bool(m_cfg["anomaly"] and m_cfg["anomaly"].get("coast_Q_wall_W", 1.0) == 0.0)
         m_s1 = st.session_state.stage1_meta
         m_gas = get_propellant(m_s1["gas_key"])
 
-        m_views = ["🛰️ Orbital Transfer", "🧊 3D Thermal CubeSat"]
+        m_views = ["🧊 3D Thermal CubeSat", "🛰️ Orbital Transfer"]
         if hasattr(st, "segmented_control"):
             m_view = st.segmented_control("Mission Viewer", m_views, default=m_views[0], label_visibility="collapsed", key="m_view") or m_views[0]
         else:
@@ -592,16 +711,6 @@ elif mode == "Mission Mode":
             )
 
         st.markdown("---")
-
-        if ev["passed_all"]:
-            st.success(f"🏆 **MISSION ACCOMPLISHED!** Engineering Score: **{ev['score']} / 100**")
-        else:
-            st.error(f"❌ **MISSION FAILED** — Review the diagnostics below, adjust your design, and re-fly. (Score: {ev['score']} / 100)")
-            if ev["diagnostics"]:
-                with st.expander("🩺 Live Thermodynamic Failure Diagnostics", expanded=True):
-                    for diag in ev["diagnostics"]:
-                        st.markdown(f"- {diag}")
-
         col_check, col_metrics = st.columns([1.6, 1.0])
         with col_check:
             st.subheader("Engineering Criteria Checklist")
