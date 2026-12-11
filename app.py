@@ -75,44 +75,53 @@ for k, v in DEFAULTS.items():
         st.session_state[k] = v
 
 
-def apply_preset(preset_name: str):
-    if preset_name == "baseline":
-        st.session_state.update(
-            gas_key="Nitrogen (N2)", V_tank_L=4.0, P_init_MPa=20.0, T_init_K=295.0,
-            d_throat_mm=1.4, use_regulator=False, use_heater=False, Q_tank_wall=2.0,
-        )
-    elif preset_name == "resistojet":
-        st.session_state.update(
-            gas_key="Nitrogen (N2)", V_tank_L=4.0, P_init_MPa=20.0, T_init_K=295.0,
-            d_throat_mm=1.4, use_regulator=True, P_reg_MPa=5.0, use_heater=True, Q_heater=60.0, Q_tank_wall=2.0,
-        )
-    elif preset_name == "freeze":
-        st.session_state.update(
-            gas_key="Nitrogen (N2)", V_tank_L=3.0, P_init_MPa=22.0, T_init_K=285.0,
-            d_throat_mm=2.0, use_regulator=False, use_heater=False, Q_tank_wall=0.0,
-        )
+def reset_to_defaults():
+    """Reset all thruster, tank, and nozzle sliders to baseline defaults."""
+    st.session_state.update(
+        gas_key="Nitrogen (N2)",
+        V_tank_L=4.0,
+        P_init_MPa=20.0,
+        T_init_K=295.0,
+        m_dry=12.0,
+        burn_duration=90.0,
+        d_throat_mm=1.4,
+        area_ratio=50.0,
+        eta_nozzle=0.92,
+        use_regulator=False,
+        P_reg_MPa=5.0,
+        use_heater=False,
+        Q_heater=50.0,
+        Q_tank_wall=2.0,
+    )
 
 
 def apply_step_setup(step_idx: int):
-    """One-click recommended configuration for each Guided Walkthrough step (Proposal B)."""
+    """One-click recommended configuration for each Guided Walkthrough step."""
     if step_idx == 0:
-        apply_preset("baseline")
+        reset_to_defaults()
     elif step_idx == 1:
-        apply_preset("baseline")
+        reset_to_defaults()
         st.session_state.update(use_regulator=True, P_reg_MPa=5.0)
     elif step_idx == 2:
-        apply_preset("baseline")
+        reset_to_defaults()
         st.session_state.update(use_heater=True, Q_heater=60.0)
     elif step_idx == 3:
-        apply_preset("freeze")
+        reset_to_defaults()
+        st.session_state.update(
+            V_tank_L=3.0, P_init_MPa=22.0, T_init_K=285.0,
+            d_throat_mm=2.0, use_regulator=False, use_heater=False, Q_tank_wall=0.0,
+        )
     elif step_idx == 4:
-        apply_preset("resistojet")
+        reset_to_defaults()
+        st.session_state.update(
+            use_regulator=True, P_reg_MPa=5.0, use_heater=True, Q_heater=60.0,
+        )
     elif step_idx == 5:
         st.session_state.active_mode = "Mission Mode"
         st.session_state.nav_mode = "Mission Mode"
 
 
-# --- First-Visit Welcome Modal (Proposal C) ---
+# --- First-Visit Welcome Modal ---
 if hasattr(st, "dialog"):
     @st.dialog("Welcome to the CubeSat Propulsion Virtual Lab")
     def show_welcome_dialog():
@@ -123,7 +132,7 @@ if hasattr(st, "dialog"):
         c1, c2, c3 = st.columns(3)
         with c1:
             st.markdown("#### 🧭 Guided Tour")
-            st.caption("6-step interactive walkthrough with one-click presets.")
+            st.caption("6-step interactive walkthrough with one-click setup.")
             if st.button("Start Tour", type="primary", width="stretch"):
                 st.session_state.seen_welcome = True
                 st.session_state.guided_on = True
@@ -262,13 +271,9 @@ if in_mission:
     mission_key = st.selectbox("Select Engineering Mission", list(MISSIONS.keys()))
     m_cfg = MISSIONS[mission_key]
 
-# --- Sidebar: Quick Presets (Free-Play) or Locked Bus Info (Mission Mode) ---
+# --- Sidebar: Reset Button (Free-Play) or Locked Bus Info (Mission Mode) ---
 if not in_mission:
-    st.sidebar.markdown("**Presets**")
-    p1, p2 = st.sidebar.columns(2)
-    p1.button("Baseline", width="stretch", on_click=apply_preset, args=("baseline",))
-    p2.button("Resistojet", width="stretch", on_click=apply_preset, args=("resistojet",))
-    st.sidebar.button("Freeze Risk", width="stretch", on_click=apply_preset, args=("freeze",))
+    st.sidebar.button("🔄 Reset to Defaults", width="stretch", on_click=reset_to_defaults)
     st.sidebar.markdown("---")
 else:
     st.sidebar.info(
@@ -432,9 +437,8 @@ if mode == "Free-Play Mode":
             if completed:
                 st.success(f"✅ **Setup Ready!** {step['live_metrics'](res, cfg)}")
             else:
-                st.info(f"🎯 **Try This:** {step['prompt']}  *(or click **⚡ Apply Step Setup** above)*")
+                st.info(f"🎯 **Try This:** {step['prompt']}")
 
-            # Collapsed by default so the 3D CubeSat stays visible without scrolling
             with st.expander(f"🔬 Component Deep Dive & Equations: {step['component_name']}", expanded=False):
                 st.caption(f"**Control Volume:** {step['cv_type']}")
                 st.latex(step["equation"])
@@ -453,7 +457,7 @@ if mode == "Free-Play Mode":
     st.iframe(html_3d, height=935)
 
 # ==========================================
-# 2. MISSION MODE (PROPOSALS D, E, F)
+# 2. MISSION MODE
 # ==========================================
 elif mode == "Mission Mode":
     targets = compute_hohmann_targets(m_cfg["alt1_km"], m_cfg["alt2_km"])
@@ -469,7 +473,6 @@ elif mode == "Mission Mode":
         and st.session_state.mission_result_key == mission_key
     )
 
-    # Proposal D: Visual 3-Step Mission Stepper
     s1_cls = "step-done" if stage1_ready else "step-active"
     s2_cls = "step-done" if mission_done else ("step-active" if stage1_ready else "")
     s3_cls = "step-active" if mission_done else ""
@@ -486,7 +489,6 @@ elif mode == "Mission Mode":
         unsafe_allow_html=True,
     )
 
-    # Proposal D: Compact 4-Metric Target Strip + 1-line Briefing
     st.caption(f"**Mission Briefing:** {m_cfg['briefing']}")
     mc1, mc2, mc3, mc4 = st.columns(4)
     mc1.metric("Target Total Δv", f"{targets['dv_total_m_s']:.1f} m/s", f"B1 {targets['dv1_m_s']:.1f} · B2 {targets['dv2_m_s']:.1f}")
@@ -518,14 +520,12 @@ elif mode == "Mission Mode":
             f"(${targets['t_coast_s'] / 60.0:.1f}\\text{{ min}}$)."
         )
 
-    # Proposal F: Auto-collapse Command Uplink once Burn 2 completes so Results & 3D Replay jump to top
     uplink_label = (
         "⚙️ Mission Setup & Command Uplink (Completed — Click to Re-Fly)"
         if mission_done
         else "🚀 Mission Command Uplink (Steps 1 & 2)"
     )
     with st.expander(uplink_label, expanded=(not mission_done)):
-        # Proposal E: Live Pre-Flight Check Strip next to Burn 1 button
         reg_str = f"ON ({P_reg_MPa:.1f} MPa)" if use_regulator else "OFF"
         htr_str = f"ON ({Q_heater:.0f} W)" if use_heater else "OFF"
         b1_col, b1_info = st.columns([1.4, 2.6])
@@ -660,7 +660,6 @@ elif mode == "Mission Mode":
                     })
                     st.rerun()
 
-    # Proposal F: Immediate Pass/Fail Banner + 3D/Orbital Replay at top after Burn 2
     if mission_done:
         res_m = st.session_state.mission_result
         ev = st.session_state.mission_eval
@@ -743,7 +742,7 @@ elif mode == "Comparison Mode":
     if st.session_state.case_a is None or st.session_state.case_b is None:
         st.warning(
             "Go to **Free-Play Mode**, configure a run, and click **💾 Save as Case A**. "
-            "Then change your settings (or click a **Quick Preset**) and click **💾 Save as Case B**."
+            "Then adjust your settings (or click **⚡ Apply Step Setup** in the walkthrough) and click **💾 Save as Case B**."
         )
     else:
         ca, cb = st.session_state.case_a, st.session_state.case_b

@@ -6,7 +6,7 @@ GUIDED_STEPS = [
         "title": "Step 1 of 6 — Pressurized Tank (Unregulated Blowdown)",
         "summary": (
             "Start with the simplest configuration: a pressurized cold-gas tank venting directly through a nozzle. "
-            "Watch the **3D Thermal CubeSat** and live telemetry plots below as tank pressure, propellant level, "
+            "Watch the **3D Thermal CubeSat** and live telemetry plots below as tank pressure, gas density, "
             "and temperature drop together during expansion."
         ),
         "component_name": "Variable-Mass Propellant Tank",
@@ -23,8 +23,8 @@ GUIDED_STEPS = [
             f"Peak Thrust = **{res['F'].max():.2f} N**"
         ),
         "check": lambda cfg: (not cfg["use_regulator"]) and (not cfg["use_heater"]),
-        "prompt": "Click the **Baseline** preset in the sidebar (Regulator OFF, Heater OFF) and press **▶ Play** to observe the blowdown curve.",
-        "hint": "Turn off both the Pressure Regulator and Resistojet Heater in Core Controls, or click Baseline.",
+        "prompt": "Click **⚡ Apply Step Setup** above (or turn off Regulator & Heater) and press **▶ Play** to observe unregulated blowdown.",
+        "hint": "Click ⚡ Apply Step Setup at the top-right of this card, or click 🔄 Reset to Defaults in the left sidebar.",
     },
     {
         "title": "Step 2 of 6 — Pressure Regulator (Flattening Thrust)",
@@ -46,8 +46,8 @@ GUIDED_STEPS = [
             f"Min Tank T = **{res['T'].min():.1f} K**"
         ),
         "check": lambda cfg: bool(cfg["use_regulator"]),
-        "prompt": "Toggle **Enable Pressure Regulator** ON in the sidebar and watch the thrust profile flatten out.",
-        "hint": "Look under Core Controls in the left sidebar and flip Enable Pressure Regulator.",
+        "prompt": "Click **⚡ Apply Step Setup** above (or toggle **Enable Pressure Regulator** ON in the sidebar) and watch the thrust profile flatten out.",
+        "hint": "Click ⚡ Apply Step Setup at the top-right of this card, or flip Enable Pressure Regulator under Core Controls.",
     },
     {
         "title": "Step 3 of 6 — Resistojet Heater (Boosting Specific Impulse)",
@@ -68,16 +68,15 @@ GUIDED_STEPS = [
             f"Total $\\Delta v$ = **{res['dv'][-1]:.2f} m/s**"
         ),
         "check": lambda cfg: bool(cfg["use_heater"]) and cfg["Q_heater"] >= 30.0,
-        "prompt": "Toggle **Enable Resistojet Heater** ON (≥ 30 W) and watch $I_{sp}$ and $\\Delta v$ jump.",
-        "hint": "Enable Resistojet Heater in Core Controls and set Heater Power to at least 30 W (or click the Resistojet preset).",
+        "prompt": "Click **⚡ Apply Step Setup** above (or enable **Resistojet Heater** ≥ 30 W) and watch the helical coil glow and $\\Delta v$ jump.",
+        "hint": "Click ⚡ Apply Step Setup at the top-right of this card, or enable Resistojet Heater in Core Controls.",
     },
     {
         "title": "Step 4 of 6 — Nozzle Freezing, Efficiency Loss & 3D Thermal Model",
         "summary": (
             "When gas expands rapidly through the nozzle throat, static temperature $T^*$ drops sharply. "
             "If $T^*$ falls below the freezing threshold ($215\\text{ K}$), frost collars begin **plugging the throat**, "
-            "increasing boundary-layer and shock losses that **degrade real-time nozzle efficiency $\\eta_N(t)$** and thrust. "
-            "Press **▶ Play** on the **🛰️ 3D Thermal CubeSat** below to watch this happen live."
+            "increasing boundary-layer and shock losses that **degrade real-time nozzle efficiency $\\eta_N(t)$** and thrust."
         ),
         "component_name": "Choked Nozzle, Frost Plugging & Efficiency Degradation",
         "cv_type": "SSSF Nozzle + Transient Ice-Buildup State",
@@ -98,8 +97,8 @@ GUIDED_STEPS = [
             f"Min $\\eta_N(t)$ = **{100.0 * float(np.min(res.get('eta_eff', [0.92]))):.1f}%**"
         ),
         "check": lambda cfg: cfg["min_T"] < 235.0,
-        "prompt": "Click the **Freeze Risk** preset in the sidebar and press **▶ Play** on the **🛰️ 3D Thermal CubeSat** to watch the ice collar grow and $\\eta_N(t)$ drop.",
-        "hint": "Click Freeze Risk at the top of the sidebar (large 2.0 mm throat, 0 W wall heat, no heater).",
+        "prompt": "Click **⚡ Apply Step Setup** above to load a high-flow freeze-risk case, then press **▶ Play** to watch the frost collar grow and $\\eta_N(t)$ drop.",
+        "hint": "Click ⚡ Apply Step Setup at the top-right of this card (sets a 2.0 mm throat, 0 W wall heat, and no heater).",
     },
     {
         "title": "Step 5 of 6 — Preventing Freezing (Thermal Mitigation)",
@@ -122,8 +121,8 @@ GUIDED_STEPS = [
             f"Status = **{'NOMINAL' if float(np.min(res.get('throat_open_frac', [1.0]))) > 0.95 else 'PLUGGING'}**"
         ),
         "check": lambda cfg: cfg["min_T"] >= 235.0 and (cfg["use_heater"] or cfg["use_regulator"]),
-        "prompt": "Enable the **Resistojet Heater** and/or **Pressure Regulator** until tank temperature stays ≥ 235 K and $\\eta_N(t)$ stays flat at nominal efficiency.",
-        "hint": "Click the Resistojet preset (or turn on both Regulator and Heater) to clear the freeze warning.",
+        "prompt": "Click **⚡ Apply Step Setup** above (or enable Regulator + Heater) until tank temperature stays ≥ 235 K and $\\eta_N(t)$ stays flat.",
+        "hint": "Click ⚡ Apply Step Setup at the top-right of this card to clear the freeze warning.",
     },
     {
         "title": "Step 6 of 6 — Trade-Off Comparison & Mission Mode",
@@ -143,60 +142,7 @@ GUIDED_STEPS = [
             f"Case B: **{'Saved ✅' if cfg['has_case_b'] else 'Empty'}**"
         ),
         "check": lambda cfg: cfg["has_case_a"] and cfg["has_case_b"],
-        "prompt": "Click **💾 Save as Case A**, change a setting (or preset), and click **💾 Save as Case B**—then try **Comparison Mode** and **Mission Mode**!",
+        "prompt": "Click **💾 Save as Case A**, adjust a setting (or click **🔄 Reset to Defaults**), and click **💾 Save as Case B**—then click **🚀 Go to Mission Mode**!",
         "hint": "Use the two Save buttons directly above this walkthrough card.",
     },
 ]
-
-
-def render_guided_walkthrough(
-    res: dict,
-    use_regulator: bool,
-    use_heater: bool,
-    Q_heater: float,
-    case_a_saved: bool = False,
-    case_b_saved: bool = False,
-):
-    """Render the interactive 6-step Guided Component Walkthrough card."""
-    if "tour_step" not in st.session_state:
-        st.session_state.tour_step = 0
-
-    n_steps = len(GUIDED_STEPS)
-    idx = max(0, min(st.session_state.tour_step, n_steps - 1))
-    step = GUIDED_STEPS[idx]
-
-    cfg = {
-        "use_regulator": bool(use_regulator),
-        "use_heater": bool(use_heater),
-        "Q_heater": float(Q_heater if use_heater else 0.0),
-        "min_T": float(np.min(res["T"])),
-        "has_case_a": bool(case_a_saved),
-        "has_case_b": bool(case_b_saved),
-    }
-
-    with st.container(border=True):
-        c_title, c_prev, c_next = st.columns([6, 1, 1])
-        with c_title:
-            st.subheader(step["title"])
-        with c_prev:
-            if st.button("◀ Prev", use_container_width=True, disabled=(idx == 0)):
-                st.session_state.tour_step = idx - 1
-                st.rerun()
-        with c_next:
-            if st.button("Next ▶", use_container_width=True, disabled=(idx == n_steps - 1)):
-                st.session_state.tour_step = idx + 1
-                st.rerun()
-
-        st.progress((idx + 1) / n_steps)
-        st.markdown(step["summary"])
-
-        with st.expander(f"🔬 Component Deep Dive: {step['component_name']}", expanded=True):
-            st.caption(f"Control Volume: {step['cv_type']}")
-            st.latex(step["equation"])
-            st.markdown(step["physics"])
-            st.markdown(f"**Live State:** {step['live_metrics'](res, cfg)}")
-
-        if step["check"](cfg):
-            st.success(f"✅ Setup Ready! {step['prompt']}")
-        else:
-            st.info(f"👉 **Try it:** {step['prompt']}\n\n*Hint: {step['hint']}*")
