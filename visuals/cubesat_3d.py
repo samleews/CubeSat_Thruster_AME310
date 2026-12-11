@@ -10,6 +10,8 @@ def render_cubesat_3d(
     Q_heater: float = 0.0,
     T_freeze: float = 215.0,
     T_valve_freeze: float = 230.0,
+    use_regulator_b2: bool | None = None,
+    Q_heater_b2: float | None = None,
 ) -> str:
     """Return self-contained Three.js 3D thermal CubeSat with gas-phase tank visualization,
     detailed solenoid/regulator valve, helical resistojet heater with power leads & blackbody glow,
@@ -46,6 +48,7 @@ def render_cubesat_3d(
     coast_indices = np.where(phase == "coast")[0]
     if len(coast_indices) > 0 and int(coast_indices[-1]) < len(phase) - 1:
         phase[int(coast_indices[-1]) + 1 :] = "burn2"
+
     coast_mask = (phase == "coast")
     if np.any(coast_mask):
         t_coast_dur = float(t[coast_mask][-1] - t[coast_mask][0])
@@ -84,6 +87,9 @@ def render_cubesat_3d(
         "use_regulator": bool(use_regulator),
         "use_heater": bool(use_heater and Q_heater > 0),
         "Q_heater": float(Q_heater if use_heater else 0.0),
+        "use_regulator_b2": bool(use_regulator if use_regulator_b2 is None else use_regulator_b2),
+        "use_heater_b2": bool((use_heater and Q_heater > 0) if Q_heater_b2 is None else (Q_heater_b2 > 0)),
+        "Q_heater_b2": float((Q_heater if use_heater else 0.0) if Q_heater_b2 is None else Q_heater_b2),
         "T_freeze": float(T_freeze),
         "T_valve_freeze": float(T_valve_freeze),
     }
@@ -803,6 +809,10 @@ function applyFrame(i) {{
   const valveFrozen = Tt < DATA.T_valve_freeze;
   const nozzleFrozen = Tth < DATA.T_freeze || iceVal > 0.05;
   const isCoast = DATA.phase[i] === "coast";
+  const isB2 = DATA.phase[i] === "burn2";
+  const useReg = isB2 ? DATA.use_regulator_b2 : DATA.use_regulator;
+  const useHtr = isB2 ? DATA.use_heater_b2 : DATA.use_heater;
+  const qHtr   = isB2 ? DATA.Q_heater_b2 : DATA.Q_heater;
 
   curMassFrac = mFrac;
   curTempK = Tt;
@@ -823,14 +833,14 @@ function applyFrame(i) {{
     valveIceMat.opacity = Math.min(0.88, 0.25 + vIce * 0.70);
     const vs = 0.90 + vIce * 0.25; valveIceGroup.scale.set(vs, vs, vs);
   }} else {{
-    valveBodyMat.color.setHex(DATA.use_regulator ? 0x0284c7 : 0x475569);
+    valveBodyMat.color.setHex(useReg ? 0x0284c7 : 0x475569);
     valveLedMat.color.setHex(isCoast ? 0x38bdf8 : (Fk > 0.02 ? 0x22c55e : 0x94a3b8));
     valveIceMat.opacity = 0.0;
   }}
 
   // 3. Helical Resistojet Heater Blackbody Glow + Thermal Aura + Point Light
-  if (DATA.use_heater && Fk > 0.02) {{
-    curHeaterPowerFrac = Math.min(1.0, Math.max(0.15, DATA.Q_heater / 80.0));
+  if (useHtr && Fk > 0.02) {{
+    curHeaterPowerFrac = Math.min(1.0, Math.max(0.15, qHtr / 80.0));
     const bbColor = new THREE.Color(0xdc2626).lerp(new THREE.Color(0xfbbf24), curHeaterPowerFrac);
     heaterCoilMat.color.copy(bbColor);
     heaterCoilMat.emissive.copy(bbColor);
@@ -854,7 +864,7 @@ function applyFrame(i) {{
 
   // 4. Contoured Bell Nozzle Thermal Tint & Ice Collar
   nozzleMat.color.copy(tempToColor(Tth)).lerp(new THREE.Color(0x94a3b8), 0.42);
-  if (DATA.use_heater && Fk > 0.02) {{
+  if (useHtr && Fk > 0.02) {{
     nozzleMat.emissive.setHex(0x9a3412); nozzleMat.emissiveIntensity = 0.18 + 0.25 * curHeaterPowerFrac;
   }} else {{
     nozzleMat.emissive.setHex(0x000000); nozzleMat.emissiveIntensity = 0.0;
@@ -871,15 +881,15 @@ function applyFrame(i) {{
     const lenScale = 0.42 + 1.18 * curThrustFrac;
     const radScale = 0.58 + 0.52 * curThrustFrac;
     plumeGroup.scale.set(lenScale, radScale, radScale);
-    outerMat.color.setHex(DATA.use_heater ? 0xf97316 : 0x0284c7);
-    midMat.color.setHex(DATA.use_heater ? 0xfb923c : 0x38bdf8);
-    coreMat.color.setHex(DATA.use_heater ? 0xfef08a : 0xf0f9ff);
+    outerMat.color.setHex(useHtr ? 0xf97316 : 0x0284c7);
+    midMat.color.setHex(useHtr ? 0xfb923c : 0x38bdf8);
+    coreMat.color.setHex(useHtr ? 0xfef08a : 0xf0f9ff);
     outerMat.opacity = 0.12 + 0.22 * curThrustFrac;
     midMat.opacity = 0.22 + 0.30 * curThrustFrac;
     coreMat.opacity = 0.42 + 0.42 * curThrustFrac;
-    exitGlowMat.color.setHex(DATA.use_heater ? 0xfdba74 : 0x7dd3fc);
+    exitGlowMat.color.setHex(useHtr ? 0xfdba74 : 0x7dd3fc);
     exitGlowMat.opacity = 0.35 + 0.50 * curThrustFrac;
-    nozzleGlowLight.color.setHex(DATA.use_heater ? 0xf97316 : 0x38bdf8);
+    nozzleGlowLight.color.setHex(useHtr ? 0xf97316 : 0x38bdf8);
     nozzleGlowLight.intensity = 0.8 + 1.6 * curThrustFrac;
   }} else {{
     plumeGroup.visible = false;
@@ -889,8 +899,8 @@ function applyFrame(i) {{
 
   // 6. Callouts & HUD
   document.getElementById("sub_tank").textContent = `${{Tt.toFixed(1)}} K · ${{(mFrac*100).toFixed(0)}}% gas`;
-  document.getElementById("sub_valve").textContent = valveFrozen ? `❄ FROZEN (${{Tt.toFixed(0)}} K)` : (DATA.use_regulator ? "Regulated" : "Unregulated");
-  document.getElementById("sub_heater").textContent = DATA.use_heater ? `${{DATA.Q_heater.toFixed(0)}} W ON` : "OFF";
+  document.getElementById("sub_valve").textContent = valveFrozen ? `❄ FROZEN (${{Tt.toFixed(0)}} K)` : (useReg ? "Regulated" : "Unregulated");
+  document.getElementById("sub_heater").textContent = useHtr ? `${{qHtr.toFixed(0)}} W ON` : "OFF";
   document.getElementById("sub_nozzle").textContent = `T*=${{Tth.toFixed(0)}} K · ${{openPct.toFixed(0)}}% open`;
   document.getElementById("sub_solar").textContent = "Power Bus";
   CALLOUTS[1].box.className = valveFrozen ? "callout alert" : "callout";
@@ -1020,7 +1030,7 @@ function animate(ts) {{
         Math.cos(ep.userData.ang) * ep.userData.rad * spread,
         Math.sin(ep.userData.ang) * ep.userData.rad * spread
       );
-      ep.material.color.setHex(DATA.use_heater ? 0xfdba74 : 0x7dd3fc);
+      ep.material.color.setHex(curHeaterPowerFrac > 0 ? 0xfdba74 : 0x7dd3fc);
       ep.material.opacity = (1.0 - u) * 0.78;
     }});
   }}

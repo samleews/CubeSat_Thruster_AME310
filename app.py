@@ -697,17 +697,16 @@ elif mode == "Mission Mode":
             m_view = st.radio("Mission Viewer", m_views, horizontal=True, label_visibility="collapsed", key="m_view")
 
         if m_view == "🧊 3D Thermal CubeSat":
-            q_h2_replay = float(m_s1.get("Q_heater_b2", m_s1["Q_heater_b1"]))
-            q_h_replay = max(float(m_s1["Q_heater_b1"]), q_h2_replay)
-            reg_replay = bool(m_s1.get("use_reg_b2", m_s1["use_reg_b1"])) or bool(m_s1["use_reg_b1"])
             html_m3d = render_cubesat_3d(
                 res=res_m,
                 gas_gamma=m_gas.gamma,
-                use_regulator=reg_replay,
-                use_heater=(q_h_replay > 0.0),
-                Q_heater=q_h_replay,
+                use_regulator=bool(m_s1["use_reg_b1"]),
+                use_heater=(float(m_s1["Q_heater_b1"]) > 0.0),
+                Q_heater=float(m_s1["Q_heater_b1"]),
                 T_freeze=215.0,
                 T_valve_freeze=c_req["min_T_K"],
+                use_regulator_b2=bool(m_s1.get("use_reg_b2", m_s1["use_reg_b1"])),
+                Q_heater_b2=float(m_s1.get("Q_heater_b2", m_s1["Q_heater_b1"])),
             )
             st.iframe(html_m3d, height=935)
         else:
