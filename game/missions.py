@@ -4,41 +4,41 @@ MISSIONS = {
     "Mission 1 — LEO Hohmann Orbit Raising": {
         "type": "hohmann",
         "alt1_km": 400.0,
-        "alt2_km": 450.0,
+        "alt2_km": 435.0,
         "m_dry": 12.0,
-        "V_tank_L": 4.0,
+        "V_tank_L": 5.0,
         "P_init_MPa": 20.0,
         "T_init_K": 295.0,
         "eta_nozzle": 0.92,
-        "Q_tank_wall": 2.0,
+        "Q_tank_wall": 3.0,
         "briefing": (
-            "Raise a **12 kg CubeSat** (locked 4.0 L tank at 20 MPa, sunlit $\\dot{Q}_{\\text{wall}} = 2.0\\text{ W}$, "
-            "flight-qualified $\\eta_N = 0.92$ nozzle) from **400 km** to **450 km**. Balance throat sizing, regulation, "
-            "and heating to stay within thrust, burn-time, and battery limits."
+            "Raise a **12 kg CubeSat** (locked 5.0 L tank at 20 MPa, sunlit $\\dot{Q}_{\\text{wall}} = 3.0\\text{ W}$, "
+            "flight-qualified $\\eta_N = 0.92$ nozzle) from **400 km** to **435 km**. Enable pressure regulation "
+            "to stay under the **25 N** thrust cap while keeping tank temperature above **230 K**."
         ),
         "anomaly": None,
         "constraints": {
             "min_T_K": 230.0,
-            "min_prop_margin_pct": 10.0,
+            "min_prop_margin_pct": 25.0,
             "max_heater_W": 50.0,
-            "max_peak_thrust_N": 35.0,
-            "max_burn_time_s": 160.0,
-            "max_battery_Wh": 1.8,
+            "max_peak_thrust_N": 25.0,
+            "max_burn_time_s": 140.0,
+            "max_battery_Wh": 1.5,
         },
     },
     "Mission 2 — High-Altitude Hohmann (Power-Limited)": {
         "type": "hohmann",
         "alt1_km": 400.0,
-        "alt2_km": 500.0,
+        "alt2_km": 465.0,
         "m_dry": 10.0,
-        "V_tank_L": 3.5,
-        "P_init_MPa": 20.0,
-        "T_init_K": 290.0,
+        "V_tank_L": 6.0,
+        "P_init_MPa": 22.0,
+        "T_init_K": 295.0,
         "eta_nozzle": 0.88,
-        "Q_tank_wall": 1.5,
+        "Q_tank_wall": 2.5,
         "briefing": (
-            "Transfer a **10 kg CubeSat** (locked 3.5 L tank at 20 MPa, $\\eta_N = 0.88$ nozzle, "
-            "$\\dot{Q}_{\\text{wall}} = 1.5\\text{ W}$) from **400 km** to **500 km**. Delicate optics cap peak thrust at "
+            "Transfer a **10 kg CubeSat** (locked 6.0 L tank at 22 MPa, $\\eta_N = 0.88$ nozzle, "
+            "$\\dot{Q}_{\\text{wall}} = 2.5\\text{ W}$) from **400 km** to **465 km**. Delicate optics cap peak thrust at "
             "**20 N**, and your solar array caps the heater at **35 W**."
         ),
         "anomaly": {
@@ -49,31 +49,31 @@ MISSIONS = {
                 "regulator or heater command before firing."
             ),
             "burn2_max_heater_W": 20.0,
-            "coast_Q_wall_W": 1.5,
+            "coast_Q_wall_W": 2.5,
         },
         "constraints": {
             "min_T_K": 230.0,
-            "min_prop_margin_pct": 5.0,
+            "min_prop_margin_pct": 20.0,
             "max_heater_W": 35.0,
             "max_peak_thrust_N": 20.0,
-            "max_burn_time_s": 180.0,
+            "max_burn_time_s": 160.0,
             "max_battery_Wh": 1.4,
         },
     },
     "Mission 3 — Rapid Burn Freeze Guard (Eclipse)": {
         "type": "hohmann",
         "alt1_km": 400.0,
-        "alt2_km": 435.0,
-        "m_dry": 15.0,
-        "V_tank_L": 3.0,
+        "alt2_km": 430.0,
+        "m_dry": 14.0,
+        "V_tank_L": 5.5,
         "P_init_MPa": 22.0,
-        "T_init_K": 290.0,
-        "eta_nozzle": 0.85,
-        "Q_tank_wall": 1.0,
+        "T_init_K": 295.0,
+        "eta_nozzle": 0.86,
+        "Q_tank_wall": 1.5,
         "briefing": (
-            "Execute a tight **400 km → 435 km** transfer for a heavy **15 kg CubeSat** (locked 3.0 L tank at 22 MPa, "
-            "3D-printed $\\eta_N = 0.85$ nozzle). Maintain a strict **245 K** seal margin, **≤ 25 N** peak thrust, "
-            "and **≥ 15%** propellant reserve."
+            "Execute a tight **400 km → 430 km** transfer for a heavy **14 kg CubeSat** (locked 5.5 L tank at 22 MPa, "
+            "3D-printed $\\eta_N = 0.86$ nozzle). Maintain a strict **245 K** seal margin, **≤ 25 N** peak thrust, "
+            "and **≥ 30%** propellant reserve."
         ),
         "anomaly": {
             "title": "🌑 Mid-Mission Anomaly: Unscheduled Orbital Eclipse",
@@ -86,7 +86,7 @@ MISSIONS = {
         },
         "constraints": {
             "min_T_K": 245.0,
-            "min_prop_margin_pct": 15.0,
+            "min_prop_margin_pct": 30.0,
             "max_heater_W": 60.0,
             "max_peak_thrust_N": 25.0,
             "max_burn_time_s": 140.0,
@@ -96,16 +96,16 @@ MISSIONS = {
     "Mission 4 — Deep-Eclipse Compound Fault (Hard Mode)": {
         "type": "hohmann",
         "alt1_km": 400.0,
-        "alt2_km": 480.0,
-        "m_dry": 14.0,
-        "V_tank_L": 4.0,
-        "P_init_MPa": 22.0,
-        "T_init_K": 290.0,
-        "eta_nozzle": 0.84,
+        "alt2_km": 455.0,
+        "m_dry": 12.0,
+        "V_tank_L": 6.5,
+        "P_init_MPa": 24.0,
+        "T_init_K": 295.0,
+        "eta_nozzle": 0.85,
         "Q_tank_wall": 1.5,
         "briefing": (
-            "Raise a **14 kg CubeSat** (locked 4.0 L tank at 22 MPa, degraded $\\eta_N = 0.84$ nozzle) from "
-            "**400 km** to **480 km** under tight thrust (**≤ 18 N**), burn-time (**≤ 150 s**), and battery "
+            "Raise a **12 kg CubeSat** (locked 6.5 L tank at 24 MPa, degraded $\\eta_N = 0.85$ nozzle) from "
+            "**400 km** to **455 km** under tight thrust (**≤ 18 N**), burn-time (**≤ 150 s**), and battery "
             "(**≤ 1.20 Wh**) limits. Expect off-nominal conditions during coast that require active mid-flight retuning."
         ),
         "anomaly": {
@@ -121,7 +121,7 @@ MISSIONS = {
         },
         "constraints": {
             "min_T_K": 240.0,
-            "min_prop_margin_pct": 12.0,
+            "min_prop_margin_pct": 25.0,
             "max_heater_W": 50.0,
             "max_peak_thrust_N": 18.0,
             "max_burn_time_s": 150.0,
