@@ -11,13 +11,20 @@ def render_cubesat_3d(
     T_freeze: float = 215.0,
     T_valve_freeze: float = 230.0,
 ) -> str:
-    """Return self-contained Three.js 3D thermal CubeSat with valve/nozzle freezing, callouts, and 6 live plots."""
+    """Return self-contained Three.js 3D thermal CubeSat with tank drain, pipe flow, realistic plume, and 6 live plots."""
     t = np.asarray(res["t"], dtype=float)
     T_tank = np.asarray(res["T"], dtype=float)
     P_MPa = np.asarray(res["P"], dtype=float) / 1e6
     F_nom = np.asarray(res["F"], dtype=float)
     F = np.asarray(res.get("F_plugged", res["F"]), dtype=float)
     dv = np.asarray(res["dv"], dtype=float)
+
+    if "m" in res:
+        m_arr = np.asarray(res["m"], dtype=float)
+        m_init = float(res.get("m_init", max(m_arr[0], 1e-6)))
+        m_frac = np.clip(m_arr / max(m_init, 1e-6), 0.0, 1.0)
+    else:
+        m_frac = np.clip(P_MPa / max(float(P_MPa[0]), 1e-6), 0.0, 1.0)
 
     if "T_throat" in res:
         T_throat = np.asarray(res["T_throat"], dtype=float)
@@ -37,17 +44,19 @@ def render_cubesat_3d(
     coast_mask = (phase == "coast")
     if np.any(coast_mask):
         t_coast_dur = float(t[coast_mask][-1] - t[coast_mask][0])
-        coast_mult = max(1.0, t_coast_dur / 5.0)  # ~5 s coast playback at 1x
+        # Target ~7 seconds wall-clock coast at 5x base speed
+        coast_mult = max(1.0, t_coast_dur / 35.0)
     else:
         coast_mult = 1.0
 
     n = len(t)
-    idx = np.linspace(0, n - 1, min(n, 120), dtype=int)
+    idx = np.linspace(0, n - 1, min(n, 140), dtype=int)
     payload = {
         "t": np.round(t[idx], 2).tolist(),
         "T_tank": np.round(T_tank[idx], 2).tolist(),
         "T_throat": np.round(T_throat[idx], 2).tolist(),
         "P_MPa": np.round(P_MPa[idx], 3).tolist(),
+        "m_frac": np.round(m_frac[idx], 3).tolist(),
         "F": np.round(F[idx], 3).tolist(),
         "F_nom": np.round(F_nom[idx], 3).tolist(),
         "F_max": float(max(F_nom.max(), 1e-3)),
@@ -57,7 +66,7 @@ def render_cubesat_3d(
         "open_pct": np.round(open_pct[idx], 1).tolist(),
         "eta_pct": np.round(eta_pct[idx], 2).tolist(),
         "phase": phase[idx].tolist(),
-        "coast_mult": round(coast_mult, 1),
+        "coast_mult": round(coast_mult, 2),
         "use_regulator": bool(use_regulator),
         "use_heater": bool(use_heater and Q_heater > 0),
         "Q_heater": float(Q_heater if use_heater else 0.0),
@@ -76,7 +85,7 @@ def render_cubesat_3d(
   html, body {{ background: transparent; color: #e2e8f0; overflow: hidden; }}
   #outer {{ width: 100%; padding: 6px; }}
   #wrap {{
-    position: relative; width: 100%; height: 455px;
+    position: relative; width: 100%; height: 465px;
     border: 1px solid #1e293b; border-radius: 10px; overflow: hidden;
   }}
   #leader-svg {{ position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }}
@@ -143,7 +152,7 @@ def render_cubesat_3d(
     <div id="hud">
       <div style="font-weight:700; color:#38bdf8; margin-bottom:2px;">3D THERMAL TELEMETRY</div>
       <div id="h_time">t        = 0.0 s</div>
-      <div id="h_ttank">T_tank   = 295.0 K</div>
+      <div id="h_ttank">T_tank   = 295.0 K (100%)</div>
       <div id="h_tthr">T_throat = 245.0 K</div>
       <div id="h_open">Throat   = 100.0% open</div>
       <div id="h_f">Thrust   = 0.00 N</div>
@@ -160,9 +169,9 @@ def render_cubesat_3d(
     <button id="playBtn">▶ Play</button>
     <select id="speedSel" title="Playback Speed">
       <option value="0.5">0.5×</option>
-      <option value="1" selected>1× (Real Time)</option>
+      <option value="1">1× (Real Time)</option>
       <option value="2">2×</option>
-      <option value="5">5×</option>
+      <option value="5" selected>5×</option>
       <option value="10">10×</option>
       <option value="25">25×</option>
     </select>
@@ -237,13 +246,14 @@ const camera = new THREE.PerspectiveCamera(42, wrap.clientWidth / wrap.clientHei
 const renderer = new THREE.WebGLRenderer({{ antialias: true }});
 renderer.setSize(wrap.clientWidth, wrap.clientHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.localClippingEnabled = true;
 wrap.insertBefore(renderer.domElement, svg);
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-const keyLight = new THREE.DirectionalLight(0xffffff, 0.9);
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const keyLight = new THREE.DirectionalLight(0xffffff, 0.95);
 keyLight.position.set(6, 7, 8);
 scene.add(keyLight);
-const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.45);
+const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.5);
 rimLight.position.set(-6, -4, -6);
 scene.add(rimLight);
 
@@ -255,7 +265,7 @@ const chassisGeo = new THREE.BoxGeometry(4.2, 1.55, 1.55);
 sat.add(new THREE.LineSegments(new THREE.EdgesGeometry(chassisGeo), new THREE.LineBasicMaterial({{ color: 0x94a3b8 }})));
 sat.add(new THREE.Mesh(
   chassisGeo,
-  new THREE.MeshPhongMaterial({{ color: 0x334155, transparent: true, opacity: 0.14, depthWrite: false }})
+  new THREE.MeshPhongMaterial({{ color: 0x334155, transparent: true, opacity: 0.12, depthWrite: false }})
 ));
 
 // Solar Arrays
@@ -264,21 +274,51 @@ const panelGeo = new THREE.BoxGeometry(3.6, 0.05, 1.45);
 const pTop = new THREE.Mesh(panelGeo, panelMat); pTop.position.set(-0.2, 0.84, 0); sat.add(pTop);
 const pBot = new THREE.Mesh(panelGeo, panelMat); pBot.position.set(-0.2, -0.84, 0); sat.add(pBot);
 
-// 2. Propellant Tank
-const tankMat = new THREE.MeshStandardMaterial({{ color: 0x22c55e, metalness: 0.35, roughness: 0.35 }});
+// 2. Propellant Tank (Translucent Shell + Clipped Draining Propellant Core)
+const tankClipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.54);
+const tankFillMat = new THREE.MeshStandardMaterial({{
+  color: 0x22c55e, emissive: 0x14532d, emissiveIntensity: 0.25,
+  metalness: 0.2, roughness: 0.35, clippingPlanes: [tankClipPlane], side: THREE.DoubleSide
+}});
+const tankShellMat = new THREE.MeshPhysicalMaterial({{
+  color: 0x94a3b8, transparent: true, opacity: 0.22,
+  metalness: 0.3, roughness: 0.15, depthWrite: false
+}});
 const tankGroup = new THREE.Group();
-const tankCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.5, 32), tankMat);
-tankCyl.rotation.z = Math.PI / 2; tankGroup.add(tankCyl);
-const capGeo = new THREE.SphereGeometry(0.56, 32, 16);
-const capL = new THREE.Mesh(capGeo, tankMat); capL.position.x = -0.75; tankGroup.add(capL);
-const capR = new THREE.Mesh(capGeo, tankMat); capR.position.x = 0.75; tankGroup.add(capR);
+// Outer shell
+const shellCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.5, 32), tankShellMat);
+shellCyl.rotation.z = Math.PI / 2; tankGroup.add(shellCyl);
+const shellCapGeo = new THREE.SphereGeometry(0.56, 32, 16);
+const sCapL = new THREE.Mesh(shellCapGeo, tankShellMat); sCapL.position.x = -0.75; tankGroup.add(sCapL);
+const sCapR = new THREE.Mesh(shellCapGeo, tankShellMat); sCapR.position.x = 0.75; tankGroup.add(sCapR);
+// Inner propellant fill
+const fillCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.51, 0.51, 1.46, 32), tankFillMat);
+fillCyl.rotation.z = Math.PI / 2; tankGroup.add(fillCyl);
+const fillCapGeo = new THREE.SphereGeometry(0.51, 32, 16);
+const fCapL = new THREE.Mesh(fillCapGeo, tankFillMat); fCapL.position.x = -0.73; tankGroup.add(fCapL);
+const fCapR = new THREE.Mesh(fillCapGeo, tankFillMat); fCapR.position.x = 0.73; tankGroup.add(fCapR);
 tankGroup.position.x = -0.65; sat.add(tankGroup);
 
-// 3. Feed Line + Regulator / Valve + Valve Frost
-const pipeMat = new THREE.MeshStandardMaterial({{ color: 0x94a3b8, metalness: 0.6, roughness: 0.3 }});
-const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.15, 16), pipeMat);
-pipe.rotation.z = Math.PI / 2; pipe.position.x = 1.05; sat.add(pipe);
+// 3. Semi-Transparent Feed Line + Animated Flow Particles
+const pipeMat = new THREE.MeshStandardMaterial({{
+  color: 0x94a3b8, transparent: true, opacity: 0.35, metalness: 0.6, roughness: 0.25, depthWrite: false
+}});
+const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 1.25, 16), pipeMat);
+pipe.rotation.z = Math.PI / 2; pipe.position.x = 1.10; sat.add(pipe);
 
+const PIPE_X0 = 0.45, PIPE_X1 = 1.98;
+const N_FLOW = 18;
+const flowParticles = [];
+const flowGeo = new THREE.SphereGeometry(0.042, 10, 10);
+for (let k = 0; k < N_FLOW; k++) {{
+  const fm = new THREE.MeshBasicMaterial({{ color: 0x38bdf8, transparent: true, opacity: 0.85 }});
+  const fp = new THREE.Mesh(flowGeo, fm);
+  fp.position.set(PIPE_X0 + (k / N_FLOW) * (PIPE_X1 - PIPE_X0), 0, 0);
+  sat.add(fp);
+  flowParticles.push(fp);
+}}
+
+// Regulator / Solenoid Valve + Valve Frost
 const regMat = new THREE.MeshStandardMaterial({{ color: DATA.use_regulator ? 0x38bdf8 : 0x64748b, metalness: 0.45, roughness: 0.35 }});
 const regBlock = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.42), regMat);
 regBlock.position.x = 0.92; sat.add(regBlock);
@@ -298,14 +338,25 @@ for (let i = 0; i < 4; i++) {{
 }}
 sat.add(heaterGroup);
 
-// 5. Bell Nozzle + Frost Collar
+// 5. Realistic Contoured Bell Nozzle + Frost Collar
 const nozzlePts = [
-  new THREE.Vector2(0.24, 0.0), new THREE.Vector2(0.18, 0.16),
-  new THREE.Vector2(0.09, 0.32), new THREE.Vector2(0.20, 0.58), new THREE.Vector2(0.36, 0.92),
+  new THREE.Vector2(0.24, 0.00), new THREE.Vector2(0.21, 0.10),
+  new THREE.Vector2(0.14, 0.22), new THREE.Vector2(0.085, 0.32),
+  new THREE.Vector2(0.15, 0.46), new THREE.Vector2(0.26, 0.68),
+  new THREE.Vector2(0.35, 0.88), new THREE.Vector2(0.38, 0.96),
 ];
-const nozzleMat = new THREE.MeshStandardMaterial({{ color: 0x38bdf8, metalness: 0.55, roughness: 0.25, side: THREE.DoubleSide }});
-const nozzle = new THREE.Mesh(new THREE.LatheGeometry(nozzlePts, 32), nozzleMat);
+const nozzleMat = new THREE.MeshStandardMaterial({{
+  color: 0x64748b, metalness: 0.72, roughness: 0.26, side: THREE.DoubleSide
+}});
+const nozzle = new THREE.Mesh(new THREE.LatheGeometry(nozzlePts, 40), nozzleMat);
 nozzle.rotation.z = -Math.PI / 2; nozzle.position.x = 1.72; sat.add(nozzle);
+
+// Nozzle exit lip ring
+const lipRing = new THREE.Mesh(
+  new THREE.TorusGeometry(0.38, 0.018, 10, 32),
+  new THREE.MeshStandardMaterial({{ color: 0x94a3b8, metalness: 0.85, roughness: 0.2 }})
+);
+lipRing.rotation.y = Math.PI / 2; lipRing.position.x = 2.68; sat.add(lipRing);
 
 const iceMat = new THREE.MeshStandardMaterial({{
   color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.35, transparent: true, opacity: 0.0, roughness: 0.15
@@ -313,12 +364,62 @@ const iceMat = new THREE.MeshStandardMaterial({{
 const iceRing = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.06, 12, 24), iceMat);
 iceRing.rotation.y = Math.PI / 2; iceRing.position.x = 2.04; sat.add(iceRing);
 
-// 6. Exhaust Plume
-const plumeGeo = new THREE.ConeGeometry(0.34, 1.8, 24, 1, true);
-plumeGeo.translate(0, -0.9, 0);
-const plumeMat = new THREE.MeshBasicMaterial({{ color: 0xfb923c, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }});
-const plume = new THREE.Mesh(plumeGeo, plumeMat);
-plume.rotation.z = Math.PI / 2; plume.position.x = 2.64; sat.add(plume);
+// 6. Realistic Multi-Layered Exhaust Plume + Mach Diamonds + Exhaust Particles
+const plumeGroup = new THREE.Group();
+plumeGroup.position.x = 2.68;
+sat.add(plumeGroup);
+
+// Outer diffuse glow cone
+const outerGeo = new THREE.ConeGeometry(0.46, 2.2, 32, 1, true);
+outerGeo.translate(0, -1.1, 0);
+const outerMat = new THREE.MeshBasicMaterial({{
+  color: 0x38bdf8, transparent: true, opacity: 0.32,
+  blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false
+}});
+const outerPlume = new THREE.Mesh(outerGeo, outerMat);
+outerPlume.rotation.z = Math.PI / 2;
+plumeGroup.add(outerPlume);
+
+// Inner bright core cone
+const coreGeo = new THREE.ConeGeometry(0.24, 1.5, 24, 1, true);
+coreGeo.translate(0, -0.75, 0);
+const coreMat = new THREE.MeshBasicMaterial({{
+  color: 0xe0f2fe, transparent: true, opacity: 0.65,
+  blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false
+}});
+const corePlume = new THREE.Mesh(coreGeo, coreMat);
+corePlume.rotation.z = Math.PI / 2;
+plumeGroup.add(corePlume);
+
+// 3 Mach-diamond shock cells
+const machDiamonds = [];
+const diamondGeo = new THREE.OctahedronGeometry(0.11, 0);
+for (let d = 0; d < 3; d++) {{
+  const dm = new THREE.MeshBasicMaterial({{
+    color: 0xffffff, transparent: true, opacity: 0.7 - d * 0.18,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }});
+  const mesh = new THREE.Mesh(diamondGeo, dm);
+  mesh.scale.set(1.8 - d * 0.25, 0.65 - d * 0.12, 0.65 - d * 0.12);
+  mesh.position.x = 0.28 + d * 0.38;
+  plumeGroup.add(mesh);
+  machDiamonds.push(mesh);
+}}
+
+// Exhaust stream particles
+const N_EXH = 26;
+const exhParticles = [];
+const exhGeo = new THREE.SphereGeometry(0.025, 6, 6);
+for (let e = 0; e < N_EXH; e++) {{
+  const em = new THREE.MeshBasicMaterial({{
+    color: 0x7dd3fc, transparent: true, opacity: 0.6,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }});
+  const ep = new THREE.Mesh(exhGeo, em);
+  ep.userData = {{ u: Math.random(), ang: Math.random() * Math.PI * 2, rad: 0.05 + Math.random() * 0.28 }};
+  plumeGroup.add(ep);
+  exhParticles.push(ep);
+}}
 
 // --- Connected 3D Callout Labels ---
 const CALLOUTS = [
@@ -368,7 +469,7 @@ function updateCallouts() {{
 let yaw = 0.52, pitch = 0.30, dist = 7.4, dragging = false, px = 0, py = 0;
 function updateCamera() {{
   camera.position.set(dist * Math.cos(pitch) * Math.sin(yaw), dist * Math.sin(pitch), dist * Math.cos(pitch) * Math.cos(yaw));
-  camera.lookAt(0.4, 0, 0);
+  camera.lookAt(0.5, 0, 0);
 }}
 updateCamera();
 renderer.domElement.addEventListener("pointerdown", e => {{ dragging = true; px = e.clientX; py = e.clientY; }});
@@ -489,13 +590,13 @@ function drawLinePlot(canvasId, seriesList, idx) {{
   }});
 }}
 
-// --- Playback & State Binding ---
+// --- Playback & State Binding (Default 5x) ---
 const scrubber = document.getElementById("scrubber");
 const playBtn = document.getElementById("playBtn");
 const speedSel = document.getElementById("speedSel");
 const labelBtn = document.getElementById("labelBtn");
 scrubber.max = DATA.t.length - 1;
-let frame = 0, playing = false, speed = 1.0;
+let frame = 0, playing = false, speed = 5.0;
 let simTime = DATA.t[0], lastTs = null;
 
 speedSel.onchange = () => {{ speed = parseFloat(speedSel.value); }};
@@ -518,16 +619,25 @@ scrubber.oninput = () => {{
   applyFrame(frame);
 }};
 
+let curThrustFrac = 0.0;
+let curTankColor = new THREE.Color(0x22c55e);
+
 function applyFrame(i) {{
   const Tt = DATA.T_tank[i], Tth = DATA.T_throat[i], Fk = DATA.F[i];
+  const mFrac = DATA.m_frac[i];
   const iceVal = DATA.ice[i], vIce = DATA.valve_ice[i], openPct = DATA.open_pct[i];
   const valveFrozen = Tt < DATA.T_valve_freeze;
   const nozzleFrozen = Tth < DATA.T_freeze || iceVal > 0.05;
   const isCoast = DATA.phase[i] === "coast";
 
-  const cTank = tempToColor(Tt);
-  tankMat.color.copy(cTank); pipeMat.color.copy(cTank);
+  // 1. Tank Thermal Color + Draining Propellant Level
+  curTankColor = tempToColor(Tt);
+  tankFillMat.color.copy(curTankColor);
+  tankFillMat.emissive.copy(curTankColor).multiplyScalar(0.25);
+  tankClipPlane.constant = -0.52 + 1.06 * mFrac;
+  pipeMat.color.copy(curTankColor);
 
+  // 2. Valve & Frost
   if (valveFrozen) {{
     regMat.color.setHex(0x38bdf8);
     valveIceMat.opacity = Math.min(0.88, 0.25 + vIce * 0.70);
@@ -537,6 +647,7 @@ function applyFrame(i) {{
     valveIceMat.opacity = 0.0;
   }}
 
+  // 3. Heater Coils
   if (DATA.use_heater && Fk > 0.02) {{
     const glow = Math.min(1.0, DATA.Q_heater / 60.0);
     heaterMat.color.setHex(0xf97316); heaterMat.emissive.setHex(0xea580c); heaterMat.emissiveIntensity = 0.4 + 1.4 * glow;
@@ -544,21 +655,30 @@ function applyFrame(i) {{
     heaterMat.color.setHex(0x64748b); heaterMat.emissive.setHex(0x000000); heaterMat.emissiveIntensity = 0.0;
   }}
 
-  nozzleMat.color.copy(tempToColor(Tth));
+  // 4. Nozzle Thermal Tint & Ice Collar
+  nozzleMat.color.copy(tempToColor(Tth)).lerp(new THREE.Color(0x94a3b8), 0.35);
   if (iceVal > 0.01) {{
     iceMat.opacity = Math.min(0.92, 0.2 + iceVal * 0.85);
     const s = 0.65 + iceVal * 1.15; iceRing.scale.set(s, s, s);
   }} else {{ iceMat.opacity = 0.0; }}
 
-  if (Fk > 0.02) {{
-    const frac = Math.min(1.0, Fk / DATA.F_max);
-    plume.visible = true;
-    plume.scale.set(0.6 + 0.5 * frac, 0.35 + 1.15 * frac, 0.6 + 0.5 * frac);
-    plumeMat.color.setHex(DATA.use_heater ? 0xfb923c : 0x38bdf8);
-    plumeMat.opacity = 0.25 + 0.45 * frac;
-  }} else {{ plume.visible = false; }}
+  // 5. Realistic Multi-Layered Plume
+  curThrustFrac = (Fk > 0.02) ? Math.min(1.0, Fk / DATA.F_max) : 0.0;
+  if (curThrustFrac > 0.0) {{
+    plumeGroup.visible = true;
+    const lenScale = 0.40 + 1.15 * curThrustFrac;
+    const radScale = 0.55 + 0.55 * curThrustFrac;
+    plumeGroup.scale.set(lenScale, radScale, radScale);
+    outerMat.color.setHex(DATA.use_heater ? 0xfb923c : 0x38bdf8);
+    coreMat.color.setHex(DATA.use_heater ? 0xfef08a : 0xe0f2fe);
+    outerMat.opacity = 0.18 + 0.34 * curThrustFrac;
+    coreMat.opacity = 0.35 + 0.45 * curThrustFrac;
+  }} else {{
+    plumeGroup.visible = false;
+  }}
 
-  document.getElementById("sub_tank").textContent = `${{Tt.toFixed(1)}} K · ${{DATA.P_MPa[i].toFixed(1)}} MPa`;
+  // 6. Callouts & HUD
+  document.getElementById("sub_tank").textContent = `${{Tt.toFixed(1)}} K · ${{(mFrac*100).toFixed(0)}}% full`;
   document.getElementById("sub_valve").textContent = valveFrozen ? `❄ FROZEN (${{Tt.toFixed(0)}} K)` : (DATA.use_regulator ? "Regulated" : "Unregulated");
   document.getElementById("sub_heater").textContent = DATA.use_heater ? `${{DATA.Q_heater.toFixed(0)}} W ON` : "OFF";
   document.getElementById("sub_nozzle").textContent = `T*=${{Tth.toFixed(0)}} K · ${{openPct.toFixed(0)}}% open`;
@@ -566,9 +686,9 @@ function applyFrame(i) {{
   CALLOUTS[1].box.className = valveFrozen ? "callout alert" : "callout";
   CALLOUTS[3].box.className = nozzleFrozen ? "callout alert" : "callout";
 
-  const coastTag = isCoast ? " (⏩ COAST)" : "";
-  document.getElementById("h_time").textContent = `t        = ${{DATA.t[i].toFixed(1)}} s${{coastTag}}`;
-  document.getElementById("h_ttank").textContent = `T_tank   = ${{Tt.toFixed(1)}} K`;
+  const phaseTag = isCoast ? " (⏩ COAST)" : (DATA.phase[i] === "burn2" ? " (BURN 2)" : "");
+  document.getElementById("h_time").textContent = `t        = ${{DATA.t[i].toFixed(1)}} s${{phaseTag}}`;
+  document.getElementById("h_ttank").textContent = `T_tank   = ${{Tt.toFixed(1)}} K (${{(mFrac*100).toFixed(0)}}%)`;
   document.getElementById("h_tthr").textContent = `T_throat = ${{Tth.toFixed(1)}} K`;
   document.getElementById("h_open").textContent = `Throat   = ${{openPct.toFixed(1)}}% open`;
   document.getElementById("h_f").textContent = `Thrust   = ${{Fk.toFixed(2)}} N`;
@@ -604,13 +724,59 @@ function applyFrame(i) {{
 applyFrame(0);
 function animate(ts) {{
   requestAnimationFrame(animate);
+  const dtVis = (lastTs === null) ? 0.016 : Math.min((ts - lastTs) / 1000.0, 0.25);
+
+  // Animate Pipe Flow & Exhaust Particles whenever thrusting
+  const flowActive = curThrustFrac > 0.0;
+  flowParticles.forEach(fp => {{
+    fp.visible = flowActive;
+    if (flowActive) {{
+      if (playing) {{
+        fp.position.x += dtVis * (1.2 + 2.8 * curThrustFrac);
+        if (fp.position.x > PIPE_X1) fp.position.x = PIPE_X0;
+      }}
+      if (DATA.use_heater && fp.position.x > 1.32) {{
+        fp.material.color.setHex(0xfb923c);
+      }} else {{
+        fp.material.color.copy(curTankColor);
+      }}
+    }}
+  }});
+
+  if (flowActive) {{
+    // Subtle high-frequency plume shimmer
+    const flick = 1.0 + 0.04 * Math.sin(ts * 0.035);
+    corePlume.scale.set(flick, flick, flick);
+    machDiamonds.forEach((md, k) => {{
+      const s = 1.0 + 0.08 * Math.sin(ts * 0.04 + k * 1.7);
+      md.scale.set((1.8 - k * 0.25) * s, (0.65 - k * 0.12) * s, (0.65 - k * 0.12) * s);
+    }});
+    exhParticles.forEach(ep => {{
+      if (playing) {{
+        ep.userData.u += dtVis * (1.8 + 2.5 * curThrustFrac);
+        if (ep.userData.u > 1.0) ep.userData.u -= 1.0;
+      }}
+      const u = ep.userData.u;
+      ep.position.set(u * 2.1, Math.cos(ep.userData.ang) * ep.userData.rad * (0.3 + 0.9 * u), Math.sin(ep.userData.ang) * ep.userData.rad * (0.3 + 0.9 * u));
+      ep.material.color.setHex(DATA.use_heater ? 0xfdba74 : 0x7dd3fc);
+      ep.material.opacity = (1.0 - u) * 0.75;
+    }});
+  }}
+
   if (playing) {{
     if (lastTs === null) lastTs = ts;
     const dtSec = Math.min((ts - lastTs) / 1000.0, 0.25);
     lastTs = ts;
 
-    const isCoast = DATA.phase[frame] === "coast" || (frame < DATA.t.length - 1 && DATA.phase[frame + 1] === "coast");
-    const effSpeed = isCoast ? speed * DATA.coast_mult : speed;
+    const curPhase = DATA.phase[frame];
+    const isCoast = curPhase === "coast" || (frame < DATA.t.length - 1 && DATA.phase[frame + 1] === "coast");
+    let effSpeed = speed;
+    if (isCoast) {{
+      effSpeed = speed * DATA.coast_mult;
+    }} else if (curPhase === "burn2") {{
+      // Slower Burn 2 playback so the second burn is clearly visible
+      effSpeed = speed * 0.35;
+    }}
     simTime += dtSec * effSpeed;
 
     const tEnd = DATA.t[DATA.t.length - 1];
@@ -636,7 +802,10 @@ function animate(ts) {{
         applyFrame(frame);
       }}
     }}
+  }} else {{
+    lastTs = ts;
   }}
+
   renderer.render(scene, camera);
   updateCallouts();
 }}
