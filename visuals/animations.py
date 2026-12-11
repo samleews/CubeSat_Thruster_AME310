@@ -17,7 +17,10 @@ def render_hohmann_3d(
     P_MPa = np.asarray(res["P"], dtype=float) / 1e6
     F = np.asarray(res.get("F_plugged", res["F"]), dtype=float)
     dv = np.asarray(res["dv"], dtype=float)
-    phase = np.asarray(res.get("phase", np.full(len(t), "burn1")), dtype=str)
+    phase = np.asarray(res.get("phase", np.full(len(t), "burn1")), dtype=str).copy()
+    coast_indices = np.where(phase == "coast")[0]
+    if len(coast_indices) > 0 and int(coast_indices[-1]) < len(phase) - 1:
+        phase[int(coast_indices[-1]) + 1 :] = "burn2"
 
     # Sample smoothly across Burn 1, Coast, and Burn 2 so every phase is clearly animated
     idx_b1 = np.where(phase == "burn1")[0]

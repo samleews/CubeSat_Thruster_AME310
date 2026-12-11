@@ -42,7 +42,10 @@ def render_cubesat_3d(
     eta_pct = 100.0 * np.asarray(res.get("eta_eff", np.full_like(t, 0.92)), dtype=float)
     valve_ice = np.clip((T_valve_freeze - T_tank) / 25.0, 0.0, 1.0)
 
-    phase = np.asarray(res.get("phase", np.full(len(t), "burn")), dtype=str)
+    phase = np.asarray(res.get("phase", np.full(len(t), "burn")), dtype=str).copy()
+    coast_indices = np.where(phase == "coast")[0]
+    if len(coast_indices) > 0 and int(coast_indices[-1]) < len(phase) - 1:
+        phase[int(coast_indices[-1]) + 1 :] = "burn2"
     coast_mask = (phase == "coast")
     if np.any(coast_mask):
         t_coast_dur = float(t[coast_mask][-1] - t[coast_mask][0])
