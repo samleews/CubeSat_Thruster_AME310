@@ -12,7 +12,7 @@ from visuals.plots import (
     plot_energy_balance,
     plot_comparison_overlay,
 )
-from visuals.animations import plot_hohmann_animation
+from visuals.animations import render_hohmann_3d
 from visuals.cubesat_3d import render_cubesat_3d
 from game.guided_tour import GUIDED_STEPS
 from game.missions import MISSIONS, evaluate_mission
@@ -704,11 +704,15 @@ elif mode == "Mission Mode":
             )
             st.iframe(html_m3d, height=935)
         else:
-            st.plotly_chart(
-                plot_hohmann_animation(targets, res_m, min_temp_K=c_req["min_T_K"], show_eclipse=show_eclipse),
-                width="stretch",
-                key="mission_hohmann_anim",
+            html_orb = render_hohmann_3d(
+                targets=targets,
+                res=res_m,
+                alt1_km=m_cfg["alt1_km"],
+                alt2_km=m_cfg["alt2_km"],
+                min_temp_K=c_req["min_T_K"],
+                show_eclipse=show_eclipse,
             )
+            st.iframe(html_orb, height=640)
 
         st.markdown("---")
         col_check, col_metrics = st.columns([1.6, 1.0])
