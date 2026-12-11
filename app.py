@@ -643,6 +643,8 @@ elif mode == "Mission Mode":
                     cons_m = audit_conservation(res_full, b2_gas)
                     ev = evaluate_mission(mission_key, res_full, targets, s1m["Q_heater_b1"], Q_h2, cons_m)
 
+                    st.session_state.stage1_meta["Q_heater_b2"] = Q_h2
+                    st.session_state.stage1_meta["use_reg_b2"] = b2_reg_on
                     st.session_state.mission_result = res_full
                     st.session_state.mission_eval = ev
                     st.session_state.mission_result_key = mission_key
@@ -695,12 +697,15 @@ elif mode == "Mission Mode":
             m_view = st.radio("Mission Viewer", m_views, horizontal=True, label_visibility="collapsed", key="m_view")
 
         if m_view == "🧊 3D Thermal CubeSat":
+            q_h2_replay = float(m_s1.get("Q_heater_b2", m_s1["Q_heater_b1"]))
+            q_h_replay = max(float(m_s1["Q_heater_b1"]), q_h2_replay)
+            reg_replay = bool(m_s1.get("use_reg_b2", m_s1["use_reg_b1"])) or bool(m_s1["use_reg_b1"])
             html_m3d = render_cubesat_3d(
                 res=res_m,
                 gas_gamma=m_gas.gamma,
-                use_regulator=m_s1["use_reg_b1"],
-                use_heater=(m_s1["Q_heater_b1"] > 0),
-                Q_heater=m_s1["Q_heater_b1"],
+                use_regulator=reg_replay,
+                use_heater=(q_h_replay > 0.0),
+                Q_heater=q_h_replay,
                 T_freeze=215.0,
                 T_valve_freeze=c_req["min_T_K"],
             )
