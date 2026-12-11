@@ -51,7 +51,17 @@ def render_cubesat_3d(
         coast_mult = 1.0
 
     n = len(t)
-    idx = np.linspace(0, n - 1, min(n, 140), dtype=int)
+    if np.any(phase == "burn2"):
+        def _pick(mask, k):
+            ii = np.where(mask)[0]
+            return ii[np.linspace(0, len(ii) - 1, min(len(ii), k), dtype=int)] if len(ii) else np.array([], dtype=int)
+        idx = np.concatenate([
+            _pick(phase == "burn1", 45),
+            _pick(phase == "coast", 50),
+            _pick(phase == "burn2", 45),
+        ])
+    else:
+        idx = np.linspace(0, n - 1, min(n, 140), dtype=int)
     payload = {
         "t": np.round(t[idx], 2).tolist(),
         "T_tank": np.round(T_tank[idx], 2).tolist(),

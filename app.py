@@ -169,6 +169,9 @@ def stitch_two_stage_mission(res1: dict, res2: dict) -> dict:
                 a2 = a2 + dv_offset
             elif key in ("Q_in", "E_out"):
                 a2 = a2 + float(a1[-1])
+            elif key == "phase":
+                a1 = a1.astype(str)
+                a2 = np.full(len(a2), "burn2", dtype=str)
             out[key] = np.concatenate([a1, a2])
 
     for scalar_sum_key in ["Q_in_total", "E_out_total", "Q_wall_total", "Q_heater_total"]:
