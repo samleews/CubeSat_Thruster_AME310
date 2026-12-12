@@ -193,6 +193,26 @@ def stitch_two_stage_mission(res1: dict, res2: dict) -> dict:
     out["t_burn2_end"] = t_offset + float(res2["t"][-1])
     return out
 
+def telemetry_to_csv(res: dict) -> bytes:
+    """Convert simulation telemetry arrays into a clean CSV byte string for MATLAB/Python/Excel."""
+    n = len(res["t"])
+    df_out = pd.DataFrame({
+        "t_s": np.asarray(res["t"], dtype=float),
+        "P_MPa": np.asarray(res["P"], dtype=float) / 1e6,
+        "T_tank_K": np.asarray(res["T"], dtype=float),
+        "m_prop_kg": np.asarray(res["m"], dtype=float) if "m" in res else np.full(n, np.nan),
+        "F_nom_N": np.asarray(res["F"], dtype=float),
+        "F_plugged_N": np.asarray(res.get("F_plugged", res["F"]), dtype=float),
+        "Isp_s": np.asarray(res["isp"], dtype=float),
+        "dv_m_s": np.asarray(res["dv"], dtype=float),
+        "eta_N_eff": np.asarray(res.get("eta_eff", np.full(n, np.nan)), dtype=float),
+        "T_throat_K": np.asarray(res.get("T_throat", np.full(n, np.nan)), dtype=float),
+        "throat_open_pct": 100.0 * np.asarray(res.get("throat_open_frac", np.ones(n)), dtype=float),
+        "phase": np.asarray(res.get("phase", np.full(n, "burn")), dtype=str),
+    })
+    return df_out.to_csv(index=False).encode("utf-8")
+
+
 
 @st.cache_data(show_spinner=False)
 def run_freeplay_cached(
@@ -378,7 +398,7 @@ if mode == "Free-Play Mode":
         P_reg_MPa=P_reg_MPa,
     )
 
-    top_l, top_r1, top_r2 = st.columns([2.4, 1.0, 1.0])
+    top_l, top_r1, top_r2, top_r3 = st.columns([2.0, 0.95, 0.95, 1.1])
 
     def _sync_guided_toggle():
         st.session_state.guided_on = bool(st.session_state._guided_toggle)
@@ -391,12 +411,19 @@ if mode == "Free-Play Mode":
     )
 
     run_label = f"{gas.formula} | {P_init_MPa:.0f} MPa | {'Reg' if use_regulator else 'Blow'} | Q={Q_heater:.0f}W"
-    if top_r1.button("💾 Save as Case A", width="stretch"):
+    if top_r1.button("💾 Save Case A", width="stretch"):
         st.session_state.case_a = {"label": run_label, "res": res, "gas": gas}
         st.toast(f"Saved Case A: {run_label}")
-    if top_r2.button("💾 Save as Case B", width="stretch"):
+    if top_r2.button("💾 Save Case B", width="stretch"):
         st.session_state.case_b = {"label": run_label, "res": res, "gas": gas}
         st.toast(f"Saved Case B: {run_label}")
+    top_r3.download_button(
+        "📥 Export CSV",
+        data=telemetry_to_csv(res),
+        file_name=f"freeplay_{gas.formula}_telemetry.csv",
+        mime="text/csv",
+        width="stretch",
+    )
 
     if bool(st.session_state.guided_on):
         idx = st.session_state.tour_step
@@ -453,6 +480,33 @@ if mode == "Free-Play Mode":
                 st.latex(step["equation"])
                 st.markdown(step["physics"])
                 st.markdown(f"**Live State:** {step['live_metrics'](res, cfg)}")
+
+    # Compact Free-Play Physics & Margin Summary Strip
+    m_init_g = float(res["m_init"]) * 1000.0
+    m_end_g = float(res["m"][-1]) * 1000.0
+    m_used_g = max(0.0, m_init_g - m_end_g)
+    m_rem_pct = 100.0 * m_end_g / max(m_init_g, 1e-6)
+    t_end = float(res["t"][-1])
+    heater_Wh = (Q_heater * t_end) / 3600.0 if (use_heater and Q_heater > 0.0) else 0.0
+    min_T_tank = float(np.min(res["T"]))
+    min_T_thr = float(np.min(res.get("T_throat", res["T"] * (2.0 / (gas.gamma + 1.0)))))
+    min_open_pct = 100.0 * float(np.min(res.get("throat_open_frac", np.ones_like(res["t"]))))
+    if min_open_pct < 50.0:
+        stop_reason = "Nozzle Plugging"
+    elif t_end < burn_duration - 0.5:
+        stop_reason = f"Tank Depleted ({t_end:.1f} s)"
+    else:
+        stop_reason = f"Full Burn ({t_end:.0f} s)"
+
+    fp1, fp2, fp3, fp4 = st.columns(4)
+    fp1.metric("Peak Isp / Total Δv", f"{float(np.max(res['isp'])):.1f} s", f"Δv = {float(res['dv'][-1]):.2f} m/s")
+    fp2.metric("Heater Energy", f"{heater_Wh:.2f} Wh", f"{Q_heater:.0f} W · {t_end:.1f} s")
+    fp3.metric("Propellant Used", f"{m_used_g:.0f} / {m_init_g:.0f} g", f"{m_rem_pct:.1f}% left · {stop_reason}")
+    fp4.metric(
+        "Freeze Margins (Tank / Throat)",
+        f"{min_T_tank - 230.0:+.1f} K",
+        f"Throat T* {min_T_thr - 215.0:+.1f} K",
+    )
 
     html_3d = render_cubesat_3d(
         res=res,
@@ -682,12 +736,21 @@ elif mode == "Mission Mode":
         res_m = st.session_state.mission_result
         ev = st.session_state.mission_eval
 
-        res_banner, refly_col = st.columns([4.2, 1.0])
+        res_banner, csv_col, refly_col = st.columns([3.6, 1.0, 1.0])
         with res_banner:
             if ev["passed_all"]:
                 st.success(f"🏆 **MISSION ACCOMPLISHED!** Engineering Score: **{ev['score']} / 100**")
             else:
                 st.error(f"❌ **MISSION FAILED** — Review diagnostics below, adjust your design, and re-fly. (Score: {ev['score']} / 100)")
+        with csv_col:
+            m_tag = mission_key.split("—")[0].strip().lower().replace(" ", "_")
+            st.download_button(
+                "📥 Export CSV",
+                data=telemetry_to_csv(res_m),
+                file_name=f"{m_tag}_telemetry.csv",
+                mime="text/csv",
+                width="stretch",
+            )
         with refly_col:
             if st.button("🔄 Re-Fly Mission", width="stretch"):
                 st.session_state.stage1_res = None
@@ -760,7 +823,49 @@ elif mode == "Mission Mode":
 # 3. COMPARISON MODE
 # ==========================================
 elif mode == "Comparison Mode":
-    st.subheader("Side-by-Side Simulation Comparison (Case A vs. Case B)")
+    st.subheader("Side-by-Side Simulation Comparison & Propellant Sweep")
+
+    with st.container(border=True):
+        sw_l, sw_r = st.columns([3.0, 1.4])
+        sw_l.markdown("**One-Click Propellant Sweep:** Compare Nitrogen ($\text{N}_2$), Helium ($\text{He}$), and Argon ($\text{Ar}$) using your current sidebar tank, nozzle, and heater settings.")
+        run_sweep = sw_r.button("🧪 Compare N₂ vs. He vs. Ar", type="primary", width="stretch")
+
+        if run_sweep:
+            sweep_rows = []
+            for g_name in PROPELLANTS.keys():
+                g_obj = get_propellant(g_name)
+                r_g = run_freeplay_cached(
+                    gas_key=g_name,
+                    V_tank_L=V_tank_L,
+                    P_init_MPa=P_init_MPa,
+                    T_init_K=T_init_K,
+                    m_dry=m_dry,
+                    d_throat_mm=d_throat_mm,
+                    area_ratio=area_ratio,
+                    burn_duration=burn_duration,
+                    eta_nozzle=eta_nozzle,
+                    use_heater=use_heater,
+                    Q_heater=Q_heater,
+                    Q_tank_wall=Q_tank_wall,
+                    use_regulator=use_regulator,
+                    P_reg_MPa=P_reg_MPa,
+                )
+                sweep_rows.append({
+                    "Propellant": f"{g_name}",
+                    "Initial Mass [kg]": round(float(r_g["m_init"]), 4),
+                    "Total Δv [m/s]": round(float(r_g["dv"][-1]), 2),
+                    "Peak Isp [s]": round(float(np.max(r_g["isp"])), 1),
+                    "Peak Thrust [N]": round(float(np.max(r_g["F"])), 2),
+                    "Min Tank T [K]": round(float(np.min(r_g["T"])), 1),
+                    "Min Throat T* [K]": round(float(np.min(r_g.get("T_throat", r_g["T"] * (2.0 / (g_obj.gamma + 1.0))))), 1),
+                })
+            st.session_state["prop_sweep_df"] = pd.DataFrame(sweep_rows)
+
+        if "prop_sweep_df" in st.session_state:
+            st.dataframe(st.session_state["prop_sweep_df"], width="stretch", hide_index=True)
+
+    st.markdown("---")
+    st.markdown("#### Saved Case Comparison (Case A vs. Case B)")
     if st.session_state.case_a is None or st.session_state.case_b is None:
         st.warning(
             "Go to **Free-Play Mode**, configure a run, and click **💾 Save as Case A**. "
