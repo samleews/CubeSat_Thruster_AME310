@@ -4,3 +4,4 @@ __pycache__/
 report_figures/
 *.docx
 *.pdf
+*.pptx

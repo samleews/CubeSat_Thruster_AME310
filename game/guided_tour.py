@@ -127,8 +127,12 @@ GUIDED_STEPS = [
     {
         "title": "Step 6 of 6 — Trade-Off Comparison & Mission Mode",
         "summary": (
-            "Real propulsion design is about comparing trade-offs. Save two different configurations as **Case A** and "
-            "**Case B** to overlay them in **Comparison Mode**, then head to **Mission Mode** to fly 4 escalating Hohmann transfers."
+            "Before jumping into **Mission Mode**, expand the collapsed sections in the left sidebar "
+            "(**Spacecraft Bus**, **Propellant & Thermal Properties**, and **Nozzle Geometry**) to explore "
+            "how hardware choices trade off against each other. Watch how changing propellant gas "
+            "($\\text{N}_2$ vs. $\\text{He}$ vs. $\\text{Ar}$), throat diameter ($d^*$), tank pressure, "
+            "and ambient wall heating ($\\dot{Q}_{\\text{wall}}$) shifts total $\\Delta v$, peak thrust, "
+            "$I_{sp}$, and freeze margins in the summary strip below."
         ),
         "component_name": "System-Level Trade Study",
         "cv_type": "Multi-Case Performance & Conservation Audit",
@@ -142,7 +146,11 @@ GUIDED_STEPS = [
             f"Case B: **{'Saved ✅' if cfg['has_case_b'] else 'Empty'}**"
         ),
         "check": lambda cfg: cfg["has_case_a"] and cfg["has_case_b"],
-        "prompt": "Click **💾 Save as Case A**, adjust a setting (or click **🔄 Reset to Defaults**), and click **💾 Save as Case B**—then click **🚀 Go to Mission Mode**!",
+        "prompt": (
+            "Open the sidebar expanders, test a trade-off (such as switching propellant gas or adjusting "
+            "$d^*$ and $P_0$), save two runs as **Case A** and **Case B** to compare in **Comparison Mode** "
+            "(or run the **Compare N₂ vs. He vs. Ar** sweep), then click **🚀 Go to Mission Mode**."
+        ),
         "hint": "Use the two Save buttons directly above this walkthrough card.",
     },
 ]
