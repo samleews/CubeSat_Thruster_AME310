@@ -379,7 +379,16 @@ if mode == "Free-Play Mode":
     )
 
     top_l, top_r1, top_r2 = st.columns([2.4, 1.0, 1.0])
-    guided_on = top_l.toggle("🧭 Guided Component Walkthrough", key="guided_on")
+
+    def _sync_guided_toggle():
+        st.session_state.guided_on = bool(st.session_state._guided_toggle)
+
+    top_l.toggle(
+        "🧭 Guided Component Walkthrough",
+        value=bool(st.session_state.guided_on),
+        key="_guided_toggle",
+        on_change=_sync_guided_toggle,
+    )
 
     run_label = f"{gas.formula} | {P_init_MPa:.0f} MPa | {'Reg' if use_regulator else 'Blow'} | Q={Q_heater:.0f}W"
     if top_r1.button("💾 Save as Case A", width="stretch"):
@@ -389,7 +398,7 @@ if mode == "Free-Play Mode":
         st.session_state.case_b = {"label": run_label, "res": res, "gas": gas}
         st.toast(f"Saved Case B: {run_label}")
 
-    if guided_on:
+    if bool(st.session_state.guided_on):
         idx = st.session_state.tour_step
         step = GUIDED_STEPS[idx]
         cfg = {
