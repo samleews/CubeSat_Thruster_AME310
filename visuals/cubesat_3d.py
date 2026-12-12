@@ -621,8 +621,8 @@ for (let e = 0; e < N_EXH; e++) {{
 
 // --- Connected 3D Callout Labels ---
 const CALLOUTS = [
-  {{ id: "tank",   title: "Pressurized Gas Tank", anchor: new THREE.Vector3(-0.65,  0.56, 0.0), dx: -72, dy: -65 }},
-  {{ id: "valve",  title: "Regulator / Valve",    anchor: new THREE.Vector3( 0.96,  0.46, 0.0), dx: -5,  dy: -72 }},
+  {{ id: "tank",   title: "Pressurized Gas Tank", anchor: new THREE.Vector3(-0.65,  0.56, 0.0), dx:  10, dy: -66 }},
+  {{ id: "valve",  title: "Regulator / Valve",    anchor: new THREE.Vector3( 0.96,  0.46, 0.0), dx:  20, dy: -74 }},
   {{ id: "heater", title: "Resistojet Heater",    anchor: new THREE.Vector3( 1.49, -0.22, 0.0), dx:  15, dy:  74 }},
   {{ id: "nozzle", title: "Bell Nozzle",          anchor: new THREE.Vector3( 2.15,  0.26, 0.0), dx:  62, dy: -62 }},
   {{ id: "solar",  title: "Solar Array",          anchor: new THREE.Vector3(-1.30, -0.84, 0.5), dx: -75, dy:  48 }},
@@ -644,18 +644,31 @@ CALLOUTS.forEach(c => {{
   svg.appendChild(dot); c.dot = dot;
 }});
 
+const hudEl = document.getElementById("hud");
 function updateCallouts() {{
   const w = wrap.clientWidth, h = wrap.clientHeight;
   svg.style.display = showLabels ? "block" : "none";
   labelsLayer.style.display = showLabels ? "block" : "none";
   if (!showLabels) return;
+  const hudRight = hudEl ? (hudEl.offsetLeft + hudEl.offsetWidth + 10) : 265;
+  const hudBottom = hudEl ? (hudEl.offsetTop + hudEl.offsetHeight + 10) : 145;
   CALLOUTS.forEach(c => {{
     const p = c.anchor.clone().project(camera);
     if (p.z > 1) {{ c.box.style.display = c.line.style.display = c.dot.style.display = "none"; return; }}
     c.box.style.display = c.line.style.display = c.dot.style.display = "block";
     const ax = (p.x * 0.5 + 0.5) * w, ay = (-p.y * 0.5 + 0.5) * h;
-    const bx = Math.max(75, Math.min(w - 75, ax + c.dx));
-    const by = Math.max(26, Math.min(h - 28, ay + c.dy));
+    const halfW = Math.max(72, c.box.offsetWidth / 2);
+    const halfH = Math.max(20, c.box.offsetHeight / 2);
+    let bx = Math.max(halfW + 8, Math.min(w - halfW - 8, ax + c.dx));
+    let by = Math.max(halfH + 8, Math.min(h - halfH - 8, ay + c.dy));
+    // Keep floating labels clear of the top-left 3D Thermal Telemetry HUD
+    if (bx - halfW < hudRight && by - halfH < hudBottom) {{
+      if (hudRight + halfW < w - 80) {{
+        bx = hudRight + halfW;
+      }} else {{
+        by = Math.min(h - halfH - 8, hudBottom + halfH);
+      }}
+    }}
     c.box.style.left = bx + "px"; c.box.style.top = by + "px";
     c.line.setAttribute("x1", ax); c.line.setAttribute("y1", ay);
     c.line.setAttribute("x2", bx); c.line.setAttribute("y2", by);
@@ -664,10 +677,10 @@ function updateCallouts() {{
 }}
 
 // --- Orbit Camera ---
-let yaw = 0.52, pitch = 0.30, dist = 7.4, dragging = false, px = 0, py = 0;
+let yaw = 0.52, pitch = 0.30, dist = 8.1, dragging = false, px = 0, py = 0;
 function updateCamera() {{
   camera.position.set(dist * Math.cos(pitch) * Math.sin(yaw), dist * Math.sin(pitch), dist * Math.cos(pitch) * Math.cos(yaw));
-  camera.lookAt(0.5, 0, 0);
+  camera.lookAt(0.15, 0.05, 0);
 }}
 updateCamera();
 renderer.domElement.addEventListener("pointerdown", e => {{ dragging = true; px = e.clientX; py = e.clientY; }});
