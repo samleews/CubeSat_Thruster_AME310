@@ -827,7 +827,7 @@ elif mode == "Comparison Mode":
 
     with st.container(border=True):
         sw_l, sw_r = st.columns([3.0, 1.4])
-        sw_l.markdown("**One-Click Propellant Sweep:** Compare Nitrogen ($\text{N}_2$), Helium ($\text{He}$), and Argon ($\text{Ar}$) using your current sidebar tank, nozzle, and heater settings.")
+        sw_l.markdown("**One-Click Propellant Sweep:** Compare Nitrogen (N₂), Helium (He), and Argon (Ar) using your current sidebar tank, nozzle, and heater settings.")
         run_sweep = sw_r.button("🧪 Compare N₂ vs. He vs. Ar", type="primary", width="stretch")
 
         if run_sweep:
