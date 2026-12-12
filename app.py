@@ -114,7 +114,7 @@ def apply_step_setup(step_idx: int):
     elif step_idx == 4:
         reset_to_defaults()
         st.session_state.update(
-            use_regulator=True, P_reg_MPa=5.0, use_heater=True, Q_heater=60.0,
+            burn_duration=20.0, use_regulator=True, P_reg_MPa=3.0, use_heater=True, Q_heater=60.0,
         )
     elif step_idx == 5:
         st.session_state.active_mode = "Mission Mode"
@@ -536,6 +536,13 @@ elif mode == "Mission Mode":
                 f"**Pre-Flight Setup:** `{gas.formula}` | $d^*$ = `{d_throat_mm:.1f} mm` | "
                 f"Regulator: `{reg_str}` | Heater: `{htr_str}`"
             )
+        preflight_warnings = []
+        if Q_heater > c_req["max_heater_W"]:
+            preflight_warnings.append(
+                f"Heater power ({Q_heater:.0f} W) exceeds this mission's cap (≤ {c_req['max_heater_W']:.0f} W)."
+            )
+        if preflight_warnings:
+            st.warning("⚠️ **Pre-Flight Constraint Warning:** " + " ".join(preflight_warnings))
 
         if fire_b1:
             coast_q_wall = m_cfg["anomaly"]["coast_Q_wall_W"] if m_cfg["anomaly"] else m_cfg["Q_tank_wall"]
